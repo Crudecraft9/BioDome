@@ -1,36 +1,44 @@
 package bdl.lexer;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 
-/** Tabla de palabras reservadas, construida a partir de {@link TipoToken}. */
-public final class PalabrasReservadas {
+/**
+ * Tabla de PALABRAS RESERVADAS.
+ *
+ * Responde una sola pregunta: "¿este texto es una palabra reservada?"
+ *
+ *     PalabrasReservadas.buscar("dome")   →  TipoToken.PR_DOME
+ *     PalabrasReservadas.buscar("riego")  →  null   (no es reservada)
+ *
+ * No hace falta escribir aquí las 23 palabras: ya están en TipoToken,
+ * así que simplemente las recorremos.
+ */
+public class PalabrasReservadas {
 
     /**
-     * Si es true, "Dome" NO es reservada (solo "dome").
-     * Decisión pendiente del equipo; se deja configurable.
+     * Busca el texto entre las palabras reservadas.
+     * Devuelve su tipo de token, o null si no es reservada.
+     *
+     * Distingue mayúsculas: "dome" es reservada, "Dome" no.
      */
-    public static final boolean SENSIBLE_A_MAYUSCULAS = true;
-
-    private static final Map<String, TipoToken> TABLA;
-
-    static {
-        Map<String, TipoToken> m = new LinkedHashMap<>();
-        for (TipoToken t : TipoToken.values()) {
-            if (t.esReservada()) m.put(t.palabra(), t);
+    public static TipoToken buscar(String texto) {
+        for (TipoToken tipo : TipoToken.values()) {
+            if (tipo.esReservada() && tipo.palabra().equals(texto)) {
+                return tipo;
+            }
         }
-        TABLA = Collections.unmodifiableMap(m);
+        return null;
     }
 
-    private PalabrasReservadas() {}
-
-    /** Devuelve el tipo de la palabra reservada, o null si el lexema no lo es. */
-    public static TipoToken buscar(String lexema) {
-        return TABLA.get(SENSIBLE_A_MAYUSCULAS ? lexema : lexema.toLowerCase());
-    }
-
-    public static Map<String, TipoToken> todas() {
-        return TABLA;
+    /** Devuelve la lista de todas las palabras reservadas (para mostrarlas en el IDE). */
+    public static List<TipoToken> todas() {
+        List<TipoToken> lista = new ArrayList<>();
+        for (TipoToken tipo : TipoToken.values()) {
+            if (tipo.esReservada()) {
+                lista.add(tipo);
+            }
+        }
+        return lista;
     }
 }

@@ -4,20 +4,29 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
+/**
+ * PRUEBAS AUTOMÁTICAS del analizador léxico.
+ *
+ * Cada método @Test le da un código al lexer y revisa que los tokens
+ * sean los esperados. assertEquals(esperado, obtenido) falla si no son iguales.
+ *
+ * Correr:  cd backend  →  mvn test
+ */
 class LexerTest {
 
-    private static List<Token> tokens(String fuente) {
-        return new Lexer(fuente).analizar().tokens();
+    /** Atajo: analiza el código y devuelve solo la lista de tokens. */
+    private List<Token> tokensDe(String codigo) {
+        return new Lexer(codigo).analizar().tokens();
     }
 
     @Test
     void reconoceTodasLasPalabrasReservadas() {
-        for (var e : PalabrasReservadas.todas().entrySet()) {
-            List<Token> t = tokens(e.getKey());
-            assertEquals(e.getValue(), t.get(0).tipo(), "Falló: " + e.getKey());
-            assertEquals(TipoToken.EOF, t.get(1).tipo());
+        for (TipoToken reservada : PalabrasReservadas.todas()) {
+            List<Token> tokens = tokensDe(reservada.palabra());
+            assertEquals(reservada, tokens.get(0).tipo(), "Falló con: " + reservada.palabra());
+            assertEquals(TipoToken.EOF, tokens.get(1).tipo());
         }
     }
 
@@ -28,30 +37,31 @@ class LexerTest {
 
     @Test
     void palabraMasLargaQueReservadaEsIdentificador() {
-        // "sensorAgua" no debe partirse en PR_SENSOR + ID
-        List<Token> t = tokens("sensorAgua");
-        assertEquals(TipoToken.ID, t.get(0).tipo());
-        assertEquals("sensorAgua", t.get(0).lexema());
+        // "sensorAgua" NO debe partirse en "sensor" + "Agua"
+        List<Token> tokens = tokensDe("sensorAgua");
+        assertEquals(TipoToken.ID, tokens.get(0).tipo());
+        assertEquals("sensorAgua", tokens.get(0).lexema());
     }
 
     @Test
-    void sensibleAMayusculas() {
-        assertEquals(TipoToken.ID, tokens("Dome").get(0).tipo());
-        assertEquals(TipoToken.PR_DOME, tokens("dome").get(0).tipo());
+    void distingueMayusculas() {
+        assertEquals(TipoToken.PR_DOME, tokensDe("dome").get(0).tipo());
+        assertEquals(TipoToken.ID, tokensDe("Dome").get(0).tipo());
     }
 
     @Test
     void declaracionDeSensor() {
-        List<Token> t = tokens("sensor temperature temp");
-        assertEquals(TipoToken.PR_SENSOR, t.get(0).tipo());
-        assertEquals(TipoToken.PR_TEMPERATURE, t.get(1).tipo());
-        assertEquals(TipoToken.ID, t.get(2).tipo());
+        List<Token> tokens = tokensDe("sensor temperature temp");
+        assertEquals(TipoToken.PR_SENSOR, tokens.get(0).tipo());
+        assertEquals(TipoToken.PR_TEMPERATURE, tokens.get(1).tipo());
+        assertEquals(TipoToken.ID, tokens.get(2).tipo());
     }
 
     @Test
     void llevaLineaYColumna() {
-        List<Token> t = tokens("dome X {\n    sensor");
-        Token sensor = t.get(3);
+        // "sensor" está en la línea 2, después de 4 espacios → columna 5
+        List<Token> tokens = tokensDe("dome X {\n    sensor");
+        Token sensor = tokens.get(3);
         assertEquals(TipoToken.PR_SENSOR, sensor.tipo());
         assertEquals(2, sensor.linea());
         assertEquals(5, sensor.columna());
@@ -59,15 +69,16 @@ class LexerTest {
 
     @Test
     void caracteresSinEspecificarQuedanNoClasificados() {
-        List<Token> t = tokens("{");
-        assertEquals(TipoToken.NO_CLASIFICADO, t.get(0).tipo());
+        assertEquals(TipoToken.NO_CLASIFICADO, tokensDe("{").get(0).tipo());
     }
 
     @Test
     void tablaDeSimbolosCuentaApariciones() {
-        ResultadoLexico r = new Lexer("riego riego\nluz").analizar();
-        assertEquals(2, r.simbolos().size());
-        assertEquals(new Simbolo("riego", 1, 2), r.simbolos().get(0));
-        assertEquals(new Simbolo("luz", 2, 1), r.simbolos().get(1));
+        ResultadoLexico resultado = new Lexer("riego riego\nluz").analizar();
+        List<Simbolo> simbolos = resultado.simbolos();
+
+        assertEquals(2, simbolos.size());
+        assertEquals(new Simbolo("riego", 1, 2), simbolos.get(0));
+        assertEquals(new Simbolo("luz", 2, 1), simbolos.get(1));
     }
 }

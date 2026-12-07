@@ -69,7 +69,6 @@ section { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   font-variant-ligatures: none;
   font-feature-settings: "calt" 0, "liga" 0;
 }
-.mono { font-variant-ligatures: none; }
 #lineas {
   overflow: hidden;
   text-align: right;
@@ -115,12 +114,18 @@ th {
   color: var(--tenue);
   padding: 6px 10px;
 }
-td { padding: 4px 10px; border-bottom: 1px solid var(--borde); }
-tr.clic { cursor: pointer; }
-tr.clic:hover td { background: var(--panel); }
-.mono { font-family: var(--mono); }
+td {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--borde);
+  font-family: var(--mono);
+  font-variant-ligatures: none;
+}
 
-.cat { font-size: 12px; }
+/* Las filas de tokens y errores se pueden clicar para ir a su línea */
+#tab-tokens tr, #tab-errores tr { cursor: pointer; }
+#tab-tokens tbody tr:hover td, #tab-errores tbody tr:hover td { background: var(--panel); }
+
+/* Color según la categoría del token (la pone tablas.ts) */
 .PALABRA_RESERVADA { color: var(--azul); }
 .IDENTIFICADOR { color: var(--verde); }
 .NO_CLASIFICADO { color: var(--ambar); }

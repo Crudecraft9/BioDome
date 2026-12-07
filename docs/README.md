@@ -6,16 +6,28 @@ Aquí está **toda la especificación del lenguaje**. Regla del equipo: *primero
 
 | # | Documento | Contenido | Estado |
 |---|---|---|---|
-| 01 | [Descripción del lenguaje](01-descripcion-del-lenguaje.md) | Qué es BDL, problema que resuelve, público, ejemplo | ✅ |
+| 01 | [Descripción del proyecto y del lenguaje](01-descripcion-del-lenguaje.md) | Motivación, objetivos, alcance, casos de uso, modelo del dominio, comparación, entregables, glosario | ✅ |
 | 02 | [Palabras reservadas](02-palabras-reservadas.md) | Las 23 palabras reservadas y su significado | ✅ |
-| 03 | [Tabla de tokens](03-tabla-de-tokens.md) | Todas las clases de token (lexema, patrón, ejemplo, acción) | 🟡 parcial |
-| 04 | [Alfabeto y expresiones regulares](04-expresiones-regulares.md) | Σ, definiciones regulares y ER de cada token | ⏳ |
-| 05 | [Autómatas finitos](05-automatas.md) | AFD por clase de token + AFD combinado + tablas de transición | 🟡 parcial |
-| 06 | [Errores léxicos](06-errores-lexicos.md) | Catálogo de errores con código y mensaje | ⏳ |
+| 03 | [Tabla de tokens](03-tabla-de-tokens.md) | Todas las clases de token (lexema, patrón, ejemplo, acción) | ✅ especificado · 🟡 programado solo PR/ID |
+| 04 | [Alfabeto y expresiones regulares](04-expresiones-regulares.md) | Σ, definiciones regulares y ER de cada token | 🟡 propuesta por confirmar |
+| 05 | [Autómatas finitos](05-automatas.md) | AFD por clase de token + AFD combinado + negados (De Morgan) + tablas de transición | ✅ especificado |
+| 06 | [Errores léxicos](06-errores-lexicos.md) | Catálogo de errores con código y mensaje | 🟡 propuesta por confirmar |
 | 07 | [Arquitectura del compilador](07-arquitectura.md) | Backend, frontend, API, flujo de datos | ✅ |
 | 08 | [Decisiones y pendientes](08-decisiones.md) | Lo que el equipo ha decidido y lo que falta decidir | 🟡 |
+| 09 | [Conexión backend ↔ frontend](09-conexion-backend-frontend.md) | Cómo viaja el código del navegador a Java y de vuelta (HTTP, JSON, proxy) | ✅ |
+| 10 | [Guía para la exposición](10-guia-exposicion.md) | Guion en 4 partes (una por integrante), demo, preguntas probables, conceptos de Java/TS | ✅ |
+| 11 | [Un autómata por cada lexema](11-automatas-por-lexema.md) | 54 AFD individuales (23 reservadas, ID, 9 literales, 12 operadores, 6 delimitadores, 2 comentarios, espacio), cada uno con su negado, tabla, explicación y ejemplos | ✅ generado y verificado |
+| 12 | [Tabla de símbolos](12-tabla-de-simbolos.md) | Qué entra, columnas (léxico y fases siguientes), operaciones, ejemplo paso a paso y errores relacionados | 🟡 propuesta · parcialmente programada |
 
 Leyenda: ✅ completo · 🟡 parcial · ⏳ por hacer
+
+## PDF para la exposición
+
+- [automatas-por-lexema.pdf](automatas-por-lexema.pdf) — **un autómata por cada lexema** con su negado y explicación paso a paso (el principal para explicar).
+- [automatas-palabras-reservadas.pdf](automatas-palabras-reservadas.pdf) — AFD de las 23 palabras reservadas.
+- [automatas-negados-palabras-reservadas.pdf](automatas-negados-palabras-reservadas.pdf) — complemento y De Morgan.
+- [automatas-tokens.pdf](automatas-tokens.pdf) — Σ, ER y AFD de los demás tokens + AFD principal.
+- [automatas-negados-tokens.pdf](automatas-negados-tokens.pdf) — complemento de cada clase y catálogo de errores léxicos.
 
 ## Carpetas
 

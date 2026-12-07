@@ -25,11 +25,11 @@ dome Tropical01 {
             log "Riego automatico iniciado";
         }
 
-        if (not (luminosidad >= 500)) {
+        if (not (luminosidad >= 500lx)) {
             activate luz;
         }
 
-        if (dioxido != 400) {
+        if (dioxido != 400ppm) {
             log "CO2 fuera del valor nominal";
         }
     }

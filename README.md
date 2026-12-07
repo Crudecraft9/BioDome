@@ -5,6 +5,10 @@ Lenguaje de dominio específico para describir, monitorear y automatizar **ecosi
 Proyecto de la materia **Lenguajes y Autómatas I**. Este repositorio contiene el compilador (backend en Java) y un IDE web (frontend en TypeScript).
 
 > 📚 Toda la especificación del lenguaje (palabras reservadas, tokens, expresiones regulares, autómatas, errores) vive en la carpeta [`docs/`](docs/README.md).
+>
+> 🔌 Cómo se comunican el frontend y el backend: [`docs/09-conexion-backend-frontend.md`](docs/09-conexion-backend-frontend.md).
+>
+> 🎤 Guion para explicarlo en clase o en video: [`docs/10-guia-exposicion.md`](docs/10-guia-exposicion.md).
 
 ---
 
@@ -30,11 +34,11 @@ Proyecto de la materia **Lenguajes y Autómatas I**. Este repositorio contiene e
 | Palabras reservadas (23) | ✅ definidas e implementadas |
 | Identificadores + tabla de símbolos | ✅ |
 | Línea / columna de cada token | ✅ |
-| Literales (números, unidades, ubicaciones, texto) | ⏳ por especificar |
-| Operadores y delimitadores | ⏳ por especificar |
-| Comentarios | ⏳ por especificar |
-| Expresiones regulares y autómatas formales | ⏳ por especificar → [`docs/`](docs/README.md) |
-| Catálogo de errores léxicos | ⏳ por especificar |
+| Literales (números, unidades, ubicaciones, texto) | 📄 especificados, falta programar |
+| Operadores y delimitadores | 📄 especificados, falta programar |
+| Comentarios (`//` y `/* */`) | 📄 especificados, falta programar |
+| Expresiones regulares y autómatas formales | ✅ en [`docs/`](docs/README.md) (54 autómatas por lexema + AFD unido) |
+| Catálogo de errores léxicos (LEX-001 … LEX-007) | 📄 especificado, falta programar |
 | Parser, análisis semántico, simulador | ⏳ siguientes entregas |
 
 Todo lo que aún no tiene clase de token se emite como `NO_CLASIFICADO` (se ve en **ámbar** en el IDE). No es un error, solo significa que falta especificarlo.
@@ -70,8 +74,10 @@ BioDome/
     ├── vite.config.ts        ← redirige /api → backend :7070
     ├── index.html
     └── src/
-        ├── main.ts           ← lógica del IDE
-        ├── api.ts            ← tipos + llamadas al backend
+        ├── main.ts           ← punto de entrada: qué pasa al pulsar Analizar
+        ├── editor.ts         ← editor (números de línea, Tab, Ctrl+Enter)
+        ├── tablas.ts         ← tablas de resultados y pestañas
+        ├── api.ts            ← ÚNICO archivo que habla con el backend
         └── style.css
 ```
 
@@ -122,17 +128,15 @@ Debe salir algo como `java version "21..."` (o mayor), `Apache Maven 3.9...`, `v
 ### Opción A — con Git
 
 ```bash
-git clone <URL-DEL-REPOSITORIO> BioDome
+git clone https://github.com/Crudecraft9/BioDome.git
 ```
 ```bash
 cd BioDome
 ```
 
-> Sustituye `<URL-DEL-REPOSITORIO>` por la URL del repositorio del equipo (GitHub/GitLab).
-
 ### Opción B — como ZIP
 
-1. Descarga el ZIP del repositorio (en GitHub: botón **Code → Download ZIP**) o cópialo de la carpeta compartida.
+1. Entra a https://github.com/Crudecraft9/BioDome → botón **Code → Download ZIP**.
 2. Descomprímelo y entra a la carpeta `BioDome`.
 
 > ⚠️ No copien las carpetas `backend/target/`, `frontend/node_modules/` ni `frontend/dist/` entre computadoras: se generan solas y están en `.gitignore`.
@@ -337,12 +341,12 @@ Cuando el equipo especifique una clase (ver [`docs/`](docs/README.md)):
    LIT_TEMP(null, "Temperatura con unidad °C."),
    ```
    y ajustar `categoria()` si es una categoría nueva.
-3. **Backend** — en `Lexer.siguienteToken()` añadir un `else if` según el primer carácter y un método `leerXxx()` que implemente su autómata. Los `// TODO` marcan dónde va cada una.
+3. **Backend** — en `Lexer.siguienteToken()` añadir un `if` según el primer carácter y un método `leerXxx()` que implemente su autómata. Los `// TODO` marcan dónde va cada una.
 4. **Pruebas** — agregar casos en `LexerTest.java` y correr `mvn test`.
-5. **Frontend** — si es categoría nueva, añadirla al tipo `Categoria` de `src/api.ts` y darle color en `src/style.css` (`.NOMBRE_CATEGORIA { color: ... }`).
+5. **Frontend** — si es una categoría nueva, solo hay que darle color en `src/style.css` (`.NOMBRE_CATEGORIA { color: ... }`). Si agregas campos a un record de Java, cópialos también en la interfaz de `src/api.ts`.
 
 ### Palabras reservadas
 
 `dome` `sensor` `actuator` · `temperature` `humidity` `soil` `light` `co2` · `irrigation` `ventilation` `lighting` · `activate` `deactivate` `alert` `log` · `every` `if` `else` · `and` `or` `not` `true` `false`
 
-Son sensibles a mayúsculas (`Dome` es un ID). Se puede cambiar en `PalabrasReservadas.SENSIBLE_A_MAYUSCULAS`. Detalle completo en [`docs/02-palabras-reservadas.md`](docs/02-palabras-reservadas.md).
+Son sensibles a mayúsculas (`Dome` es un ID). Para cambiarlo, en `PalabrasReservadas.buscar()` se usaría `equalsIgnoreCase` en lugar de `equals`. Detalle completo en [`docs/02-palabras-reservadas.md`](docs/02-palabras-reservadas.md).

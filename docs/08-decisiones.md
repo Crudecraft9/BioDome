@@ -8,19 +8,26 @@ Registro de lo que el equipo decide sobre el lenguaje. Agregar una línea **con 
 |---|---|
 | 2026-11-16 | Tema del lenguaje: DSL para ecosistemas artificiales (BioDome, `.bdl`). |
 | 2026-11-16 | 23 palabras reservadas (ver [02](02-palabras-reservadas.md)). |
-| 2026-11-16 | Stack: backend Java 21 + Maven + Javalin; frontend Vite + TypeScript. |
-| 2026-11-16 | Palabras reservadas sensibles a mayúsculas *(provisional, configurable)*. |
+| 2026-11-16 | Stack: backend Java 21 + Maven + Javalin; frontend Vite + TypeScript. Por qué Maven y no Gradle: ver [07](07-arquitectura.md#herramienta-de-construcción-por-qué-maven). |
+| 2026-11-16 | Palabras reservadas sensibles a mayúsculas *(provisional; confirmado el 2026-12-04)*. |
+| 2026-12-04 | Tabla de tokens completa según la presentación (literales con unidad, ubicación, texto, operadores, delimitadores, comentario `//`). Pasada a [03](03-tabla-de-tokens.md). |
+| 2026-12-04 | Alfabeto Σ y ER formales *(propuesta)* en [04](04-expresiones-regulares.md); autómatas de todos los tokens en [05](05-automatas.md) con numeración global q0–q148. |
+| 2026-12-04 | Autómatas negados de cada clase y catálogo de errores *(propuesta)*: LEX-001 carácter no reconocido, LEX-002 cadena sin cierre, LEX-003 operador incompleto, LEX-004 ubicación mal formada, LEX-005 real incompleto. Ver [06](06-errores-lexicos.md). |
+| 2026-12-04 | Un autómata **por cada lexema** (51) con su negado, verificados contra su ER: [11](11-automatas-por-lexema.md). Cada uno con estados propios `q0…` y sumidero `qE`; la numeración global `q0…q148` de [05](05-automatas.md) es solo para el AFD unido. |
+| 2026-12-04 | Tabla de símbolos documentada *(propuesta)* en [12](12-tabla-de-simbolos.md): solo identificadores; el léxico llena `nombre`, `token`, `primeraLinea`, `lineas`, `apariciones`; `categoria`, `tipo`, `unidad`, `ubicacion` quedan para el sintáctico/semántico. |
+| 2026-12-04 | **Comentarios:** `//` (hasta fin de línea) y `/* */` (varias líneas, **no se anidan**). `/*` sin cerrar → **LEX-007 comentario sin cierre**. |
+| 2026-12-04 | **Signo negativo:** lo resuelve el **sintáctico**. El léxico entrega `-` (`OP_ARIT`) y el número por separado, porque `temp < -5C` y `temp-5C` dan los mismos tokens y solo la gramática distingue signo de resta. |
+| 2026-12-04 | **Escapes del texto:** solo `\"`, `\\`, `\n`, `\t`. Cualquier otro → **LEX-006 escape inválido** (se ignora el escape y se sigue dentro del texto). |
+| 2026-12-04 | **Casos límite** (`10sensor`, `30Celsius`, `30c`, `1.5h`) se quedan como salen de las ER; el sintáctico los detecta. |
+| 2026-12-04 | **Unidades nuevas:** `LIT_LUZ` = `num frac? lx` (sensor `light`) y `LIT_CO2` = `num ppm` (sensor `co2`, solo enteros). |
+| 2026-12-04 | **Catálogo de errores confirmado:** LEX-001 … LEX-007 ([06](06-errores-lexicos.md)). |
+| 2026-12-04 | **Tabla de símbolos confirmada:** columnas `token` y `lineas` sí; solo identificadores (sin tabla de constantes); la `categoria` la llena el sintáctico. |
+| 2026-12-04 | **Palabras reservadas sensibles a mayúsculas** (ya no es provisional): `Dome` es `ID`. |
+| 2026-12-04 | **Alfabeto Σ confirmado** como está en [04](04-expresiones-regulares.md). |
+| 2026-12-04 | Con lo anterior: **54 autómatas por lexema** en [11](11-automatas-por-lexema.md) (se agregan `LIT_LUZ`, `LIT_CO2`, `COMENTARIO_BLOQUE`) y AFD unido con numeración q0–q156 en [05](05-automatas.md). |
 
 ## Pendiente de decidir
 
-- [ ] Alfabeto Σ.
-- [ ] Patrón definitivo de identificadores (¿se permite `_` al inicio? ¿longitud máxima?).
-- [ ] Literales numéricos: ¿enteros y reales? ¿negativos?
-- [ ] Literales con unidad: temperatura (`30C`?), humedad (`40%`?), tiempo (`10min`, `5s`?).
-- [ ] Ubicación de dispositivos (`@A1`?).
-- [ ] Cadenas de texto: delimitador y secuencias de escape.
-- [ ] Operadores relacionales, aritméticos, de asignación y el operador de duración (`->`?).
-- [ ] Delimitadores (`{ } ( ) ; ,`?).
-- [ ] Formato de comentarios (`//`? `/* */`?).
-- [ ] Catálogo de errores léxicos y sus códigos.
-- [ ] ¿Las palabras reservadas distinguen mayúsculas? (hoy: sí).
+Nada pendiente para el analizador léxico. Siguiente paso: programarlo en Java (ver [01 §10](01-descripcion-del-lenguaje.md)).
+
+Ya resuelto (2026-12-04): alfabeto Σ, casos límite, signo negativo, escapes, comentarios de bloque, catálogo LEX-001…LEX-007, mayúsculas en reservadas, columnas de la tabla de símbolos, unidades de `light` y `co2`.

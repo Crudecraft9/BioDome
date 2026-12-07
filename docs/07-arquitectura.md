@@ -38,6 +38,19 @@ En desarrollo, Vite redirige `/api/*` al puerto 7070 (`frontend/vite.config.ts`)
 
 **Dependencias:** Javalin 6.3 (HTTP), Jackson 2.17 (JSON), SLF4J simple (logs), JUnit 5 (pruebas).
 
+### Herramienta de construcción: por qué Maven
+
+Una herramienta de construcción descarga las librerías (Javalin, Jackson, JUnit), compila, corre las pruebas y arranca el programa con un solo comando, igual en todas las computadoras del equipo.
+
+| Opción | Pros | Contras | ¿Para nosotros? |
+|---|---|---|---|
+| **Maven** (`pom.xml`) | Estándar más extendido; configuración declarativa en XML (se lee como lista de dependencias); lo abren directo IntelliJ, NetBeans, Eclipse y VS Code; ya estaba instalado | XML verboso; menos flexible para tareas personalizadas | ✅ **Elegido** |
+| **Gradle** (`build.gradle`) | Más rápido en proyectos grandes; scripts más cortos; es el de Android | Se configura con código (Groovy/Kotlin), errores más difíciles de entender; más pesado de arrancar | Buena alternativa, pero más curva de aprendizaje |
+| **`javac` a mano / proyecto de NetBeans o IntelliJ** | Cero configuración; es como está MatrixCore | Hay que descargar y copiar los `.jar` a mano (como `lib/flatlaf-3.7.jar`); cada IDE guarda el proyecto distinto; sin pruebas automáticas fáciles | ❌ No escala con 4 personas y dependencias |
+| **Ant** | Antecesor de Maven | Prácticamente en desuso, sin manejo automático de dependencias | ❌ |
+
+**Cambiar a Gradle** es posible más adelante sin tocar el código fuente: solo se reemplaza `pom.xml` por `build.gradle` (la estructura `src/main/java` y `src/test/java` es la misma en ambos).
+
 Futuras fases irán en paquetes nuevos: `bdl.parser`, `bdl.semantico`, `bdl.simulador`, cada uno con su endpoint (`/api/parse`, ...).
 
 ## Frontend (`frontend/`)
@@ -45,9 +58,14 @@ Futuras fases irán en paquetes nuevos: `bdl.parser`, `bdl.semantico`, `bdl.simu
 | Archivo | Responsabilidad |
 |---|---|
 | `index.html` | Estructura: editor + pestañas (Tokens, Símbolos, Errores, Palabras reservadas). |
-| `src/api.ts` | Interfaces TypeScript que reflejan los records de Java y funciones `fetch`. |
-| `src/main.ts` | Editor (números de línea, Tab, Ctrl+Enter), llenado de tablas, saltar a línea. |
+| `src/main.ts` | Punto de entrada: junta las piezas y define qué pasa al pulsar *Analizar*. |
+| `src/api.ts` | **Único archivo que habla con el backend.** Interfaces que copian los records de Java + funciones `fetch`. |
+| `src/editor.ts` | El editor: números de línea, Tab, Ctrl+Enter, ir a línea/columna. |
+| `src/tablas.ts` | Dibuja las tablas de resultados y controla las pestañas. |
 | `src/style.css` | Tema oscuro; colores por categoría de token. |
+| `vite.config.ts` | Proxy: reenvía `/api/*` al backend en `:7070`. |
+
+Detalle de la comunicación: [09-conexion-backend-frontend.md](09-conexion-backend-frontend.md).
 
 Sin frameworks (TypeScript puro + Vite) para que sea fácil de entender. Si crece, se puede migrar a React y usar Monaco (el editor de VS Code) para resaltado de sintaxis.
 

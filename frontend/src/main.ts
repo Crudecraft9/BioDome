@@ -1,7 +1,26 @@
-import './style.css';
-import { analizarLexico, obtenerReservadas, type ResultadoLexico } from './api';
+// ════════════════════════════════════════════════════════════════════
+//  main.ts — PUNTO DE ENTRADA DEL IDE
+// ════════════════════════════════════════════════════════════════════
+//
+//  Aquí se juntan las piezas:
+//    editor.ts  → el editor de código
+//    api.ts     → las peticiones al backend Java
+//    tablas.ts  → las tablas de resultados
+//
+//  Qué pasa al pulsar "Analizar":
+//    1. Tomar el código del editor
+//    2. Mandarlo al backend           (api.ts  → POST /api/lex)
+//    3. Recibir tokens, errores y símbolos
+//    4. Escribirlos en las tablas     (tablas.ts)
+// ════════════════════════════════════════════════════════════════════
 
-const EJEMPLO = `dome Tropical01 {
+import './style.css';
+import { analizarLexico, obtenerPalabrasReservadas, ResultadoLexico, Token } from './api';
+import { iniciarEditor, irALinea, obtenerCodigo, ponerCodigo } from './editor';
+import { iniciarPestanas, mostrarErrores, mostrarPalabrasReservadas, mostrarSimbolos, mostrarTokens } from './tablas';
+
+/** Programa que aparece en el editor al abrir el IDE. */
+const CODIGO_DE_EJEMPLO = `dome Tropical01 {
 
     sensor temperature temp @A1;
     sensor humidity humedad @A2;
@@ -18,129 +37,88 @@ const EJEMPLO = `dome Tropical01 {
 }
 `;
 
-const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
+const mensajeDeEstado = document.getElementById('estado') as HTMLSpanElement;
+const botonAnalizar = document.getElementById('btn-analizar') as HTMLButtonElement;
 
-const codigo = $<HTMLTextAreaElement>('#codigo');
-const lineas = $<HTMLPreElement>('#lineas');
-const estado = $<HTMLSpanElement>('#estado');
+// ─------------------------------------------------------------------─ Analizar ------------------------------------------------------------------
 
-// ── Editor: números de línea ──────────────────────────────────────────
-function actualizarLineas() {
-  const n = codigo.value.split('\n').length;
-  lineas.textContent = Array.from({ length: n }, (_, i) => i + 1).join('\n');
-}
-codigo.addEventListener('input', actualizarLineas);
-codigo.addEventListener('scroll', () => (lineas.scrollTop = codigo.scrollTop));
-codigo.addEventListener('keydown', (e) => {
-  if (e.key === 'Tab') {
-    e.preventDefault();
-    codigo.setRangeText('    ', codigo.selectionStart, codigo.selectionEnd, 'end');
-    actualizarLineas();
-  }
-  if (e.key === 'Enter' && e.ctrlKey) analizar();
-});
+/**
+ * "async" significa que esta función espera una respuesta de internet.
+ * "await" pausa la función hasta que el backend conteste, sin congelar la página.
+ */
+async function analizar(): Promise<void> {
+  mostrarEstado('Analizando…', '');
 
-function irALinea(linea: number, columna: number) {
-  const filas = codigo.value.split('\n');
-  let offset = 0;
-  for (let i = 0; i < linea - 1 && i < filas.length; i++) offset += filas[i].length + 1;
-  offset += columna - 1;
-  codigo.focus();
-  codigo.setSelectionRange(offset, offset);
-}
-
-// ── Pestañas ──────────────────────────────────────────────────────────
-document.querySelectorAll<HTMLButtonElement>('.pestanas button').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.pestanas button, .panel').forEach((el) => el.classList.remove('activa'));
-    btn.classList.add('activa');
-    $(`#tab-${btn.dataset.tab}`).classList.add('activa');
-  });
-});
-
-// ── Tablas ────────────────────────────────────────────────────────────
-function celda(texto: string | number, clase = ''): HTMLTableCellElement {
-  const td = document.createElement('td');
-  td.textContent = String(texto);
-  if (clase) td.className = clase;
-  return td;
-}
-
-function llenar(tabId: string, filas: HTMLTableRowElement[]) {
-  $(`#tab-${tabId} tbody`).replaceChildren(...filas);
-}
-
-function fila(celdas: HTMLTableCellElement[], alClic?: () => void): HTMLTableRowElement {
-  const tr = document.createElement('tr');
-  tr.append(...celdas);
-  if (alClic) {
-    tr.classList.add('clic');
-    tr.addEventListener('click', alClic);
-  }
-  return tr;
-}
-
-function mostrar(r: ResultadoLexico) {
-  const tokens = r.tokens.filter((t) => t.tipo !== 'EOF');
-  llenar(
-    'tokens',
-    tokens.map((t, i) =>
-      fila(
-        [
-          celda(i + 1),
-          celda(t.lexema, 'mono'),
-          celda(t.tipo, 'mono'),
-          celda(t.categoria, `cat ${t.categoria}`),
-          celda(t.linea),
-          celda(t.columna),
-        ],
-        () => irALinea(t.linea, t.columna),
-      ),
-    ),
-  );
-  llenar(
-    'simbolos',
-    r.simbolos.map((s) => fila([celda(s.nombre, 'mono'), celda(s.primeraLinea), celda(s.apariciones)])),
-  );
-  llenar(
-    'errores',
-    r.errores.map((e) =>
-      fila([celda(e.codigo), celda(e.mensaje), celda(e.linea), celda(e.columna)], () => irALinea(e.linea, e.columna)),
-    ),
-  );
-  $('#n-tokens').textContent = String(tokens.length);
-  $('#n-simbolos').textContent = String(r.simbolos.length);
-  $('#n-errores').textContent = String(r.errores.length);
-
-  const pendientes = tokens.filter((t) => t.categoria === 'NO_CLASIFICADO').length;
-  estado.textContent =
-    `${tokens.length} tokens · ${r.errores.length} errores` +
-    (pendientes ? ` · ${pendientes} sin clasificar (pendiente de especificar)` : '');
-  estado.className = r.errores.length ? 'error' : 'ok';
-}
-
-async function analizar() {
-  estado.textContent = 'Analizando…';
-  estado.className = '';
   try {
-    mostrar(await analizarLexico(codigo.value));
-  } catch (err) {
-    estado.textContent = `No se pudo conectar con el backend (${(err as Error).message}). ¿Está corriendo en :7070?`;
-    estado.className = 'error';
+    // 1 y 2. Mandar el código al backend y esperar su respuesta
+    const resultado = await analizarLexico(obtenerCodigo());
+    // 3 y 4. Mostrar lo que contestó
+    mostrarResultado(resultado);
+  } catch (error) {
+    // Si el backend no está corriendo, fetch falla y llegamos aquí
+    mostrarEstado('No se pudo conectar con el backend. ¿Está corriendo en el puerto 7070?', 'error');
   }
 }
 
-$('#btn-analizar').addEventListener('click', analizar);
+function mostrarResultado(resultado: ResultadoLexico): void {
+  // Quitamos el último token (EOF = fin de archivo) porque no aporta nada en la tabla,
+  // y de paso contamos cuántos quedaron sin clasificar.
+  const tokens: Token[] = [];
+  let sinClasificar = 0;
 
-// ── Inicio ────────────────────────────────────────────────────────────
-codigo.value = EJEMPLO;
-actualizarLineas();
-obtenerReservadas()
-  .then((lista) =>
-    llenar(
-      'reservadas',
-      lista.map((p) => fila([celda(p.palabra, 'mono'), celda(p.token, 'mono'), celda(p.descripcion)])),
-    ),
-  )
-  .catch(() => {});
+  for (const token of resultado.tokens) {
+    if (token.tipo === 'EOF') {
+      continue;
+    }
+    tokens.push(token);
+    if (token.categoria === 'NO_CLASIFICADO') {
+      sinClasificar++;
+    }
+  }
+
+  // Llenar las tablas. Al dar clic en un token o error, el cursor va a su posición.
+  mostrarTokens(tokens, function (token) {
+    irALinea(token.linea, token.columna);
+  });
+  mostrarSimbolos(resultado.simbolos);
+  mostrarErrores(resultado.errores, function (error) {
+    irALinea(error.linea, error.columna);
+  });
+
+  // Mensaje de resumen arriba
+  let resumen = tokens.length + ' tokens · ' + resultado.errores.length + ' errores';
+  if (sinClasificar > 0) {
+    resumen = resumen + ' · ' + sinClasificar + ' sin clasificar (pendiente de especificar)';
+  }
+
+  if (resultado.errores.length > 0) {
+    mostrarEstado(resumen, 'error');
+  } else {
+    mostrarEstado(resumen, 'ok');
+  }
+}
+
+/** Escribe un mensaje arriba. tipo: '' = gris, 'ok' = verde, 'error' = rojo */
+function mostrarEstado(texto: string, tipo: string): void {
+  mensajeDeEstado.textContent = texto;
+  mensajeDeEstado.className = tipo;
+}
+
+async function cargarPalabrasReservadas(): Promise<void> {
+  try {
+    const palabras = await obtenerPalabrasReservadas();
+    mostrarPalabrasReservadas(palabras);
+  } catch (error) {
+    // Si falla, la pestaña simplemente se queda vacía
+  }
+}
+
+// ── Al abrir la página ──────────────────────────────────────────────
+
+iniciarEditor(analizar);
+iniciarPestanas();
+botonAnalizar.addEventListener('click', analizar);
+
+ponerCodigo(CODIGO_DE_EJEMPLO);
+cargarPalabrasReservadas();
 analizar();

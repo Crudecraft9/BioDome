@@ -1,11 +1,23 @@
 package bdl.lexer;
 
 /**
- * Tipos de token de BioDome (BDL).
+ * Lista de TODOS los tipos de token que existen en BioDome (BDL).
  *
- * Por ahora solo están definidas las PALABRAS RESERVADAS. El resto de
- * clases (literales con unidades, operadores, delimitadores, comentarios...)
- * se agregarán cuando el equipo termine de especificarlas.
+ * Es un "enum": un tipo con un número fijo de valores posibles.
+ *
+ * Cada palabra reservada se escribe así:
+ *
+ *     PR_DOME("dome", "Declara un ecosistema artificial."),
+ *     ───┬───  ──┬──   ─────────────┬──────────────────
+ *        │       │                  └─ descripción (se muestra en el IDE)
+ *        │       └─ cómo se escribe en el código .bdl
+ *        └─ nombre del token
+ *
+ * Los tokens que NO son palabras reservadas (ID, NO_CLASIFICADO, EOF)
+ * llevan null en lugar del texto.
+ *
+ * ► Para agregar una palabra reservada nueva solo hay que añadir una línea aquí.
+ *   La tabla de reservadas (PalabrasReservadas) se arma sola a partir de esta lista.
  */
 public enum TipoToken {
 
@@ -44,33 +56,48 @@ public enum TipoToken {
     PR_TRUE("true", "Literal booleano verdadero."),
     PR_FALSE("false", "Literal booleano falso."),
 
-    // ── Otros ───────────────────────────────────────────────────
+    // ── Tokens que NO son palabras reservadas ───────────────────
     ID(null, "Identificador definido por el usuario."),
-    /** Lexema que todavía no pertenece a ninguna clase especificada. */
     NO_CLASIFICADO(null, "Pendiente de especificar (literal, operador, delimitador...)."),
     EOF(null, "Fin de archivo.");
 
-    private final String palabra;
-    private final String descripcion;
+    // ── Datos que guarda cada valor del enum ────────────────────
+
+    private final String palabra;      // texto en el código ("dome"), o null
+    private final String descripcion;  // explicación para el IDE
 
     TipoToken(String palabra, String descripcion) {
         this.palabra = palabra;
         this.descripcion = descripcion;
     }
 
-    /** Lexema exacto de la palabra reservada, o null si no es reservada. */
-    public String palabra() { return palabra; }
+    public String palabra() {
+        return palabra;
+    }
 
-    public String descripcion() { return descripcion; }
+    public String descripcion() {
+        return descripcion;
+    }
 
-    public boolean esReservada() { return palabra != null; }
+    /** true si este token es una palabra reservada (tiene texto propio). */
+    public boolean esReservada() {
+        return palabra != null;
+    }
 
+    /**
+     * Grupo al que pertenece el token. El IDE lo usa para dar color:
+     * azul = PALABRA_RESERVADA, verde = IDENTIFICADOR, ámbar = NO_CLASIFICADO.
+     */
     public String categoria() {
-        if (esReservada()) return "PALABRA_RESERVADA";
-        return switch (this) {
-            case ID -> "IDENTIFICADOR";
-            case EOF -> "FIN";
-            default -> "NO_CLASIFICADO";
-        };
+        if (esReservada()) {
+            return "PALABRA_RESERVADA";
+        }
+        if (this == ID) {
+            return "IDENTIFICADOR";
+        }
+        if (this == EOF) {
+            return "FIN";
+        }
+        return "NO_CLASIFICADO";
     }
 }

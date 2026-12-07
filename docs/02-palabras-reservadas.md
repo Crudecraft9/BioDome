@@ -6,7 +6,7 @@ BDL tiene **23 palabras reservadas**.
 
 - Se reconocen primero como palabra (letra o `_` seguida de letras, dígitos o `_`) y luego se buscan en la tabla de reservadas.
 - **Coincidencia exacta y sensible a mayúsculas:** `sensor` es reservada, `Sensor` y `SENSOR` son identificadores.
-  *(Configurable en `PalabrasReservadas.SENSIBLE_A_MAYUSCULAS`.)*
+  *(Si el equipo decide lo contrario, basta cambiar `equals` por `equalsIgnoreCase` en `PalabrasReservadas.buscar()`.)*
 - **Coincidencia más larga:** `sensorAgua` es un identificador, no `sensor` + `Agua`.
 - Una palabra reservada **no** puede usarse como nombre de sensor, actuador o domo.
 
