@@ -630,6 +630,8 @@ def etiqueta_al_sumidero(a, e):
         return "\\\\n o fin"
     if not salidas:
         return "cualquiera"
+    if any(et == "otro" for (_, et) in salidas):
+        return "\\\\n"  # "otro" ya cubre todo menos el salto de línea
     if len(salidas) == 1 and salidas[0][1] not in ("otro",):
         return "≠ " + mostrar(salidas[0][1])
     return "otro"

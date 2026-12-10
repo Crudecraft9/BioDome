@@ -118,7 +118,7 @@ Diseñar e implementar **BioDome Language (BDL)**, un lenguaje de dominio espec�
 2. **Especificar formalmente** cada clase de token con expresiones regulares y autómatas finitos deterministas.
 3. **Construir el analizador léxico** que convierta un programa `.bdl` en una secuencia de tokens, llene la tabla de símbolos y reporte errores léxicos con línea y columna.
 4. **Construir un IDE web** para escribir programas BDL y visualizar tokens, símbolos y errores.
-5. *(Siguientes etapas)* Construir el analizador sintáctico, el análisis semántico (compatibilidad de unidades, dispositivos declarados) y un simulador del ecosistema.
+5. Construir el analizador sintáctico ([14](14-analizador-sintactico.md)). El proyecto termina aquí; el análisis semántico y el simulador quedan fuera del alcance.
 
 ---
 
@@ -246,9 +246,9 @@ flowchart LR
 | Fase | Qué detecta (ejemplos) | Estado |
 |---|---|---|
 | **Léxico** | Caracteres no válidos, literales mal formados | 🟡 en construcción |
-| **Sintáctico** | `sensor` sin nombre, llaves sin cerrar, `if` sin condición | ⏳ |
-| **Semántico** | `activate temp` (temp es sensor, no actuador), nombre usado sin declarar, comparar temperatura con porcentaje | ⏳ |
-| **Simulador** | Ver cómo reacciona el domo a valores de sensores simulados | ⏳ |
+| **Sintáctico** | `sensor` sin nombre, llaves sin cerrar, `if` sin condición | ✅ [14](14-analizador-sintactico.md) |
+| **Semántico** | `activate temp` (temp es sensor, no actuador), nombre usado sin declarar, comparar temperatura con porcentaje | — fuera del alcance |
+| **Simulador** | Ver cómo reacciona el domo a valores de sensores simulados | — fuera del alcance |
 
 ---
 
@@ -303,7 +303,7 @@ dome Tropical01 {
   - Si **no** hay al menos 500 lux de luminosidad → enciende la luz.
   - Si el CO₂ es distinto de 400 ppm → lo registra.
 
-> Los comentarios (`//`, `/* */`), ubicaciones (`@A1`), literales con unidad (`30C`, `80.5%`, `10min`, `500lx`, `400ppm`), cadenas (`"..."`), operadores (`>`, `>=`, `!=`, `->`) y delimitadores (`{ } ( ) ;`) de este ejemplo ya están **especificados** en [03](03-tabla-de-tokens.md), [04](04-expresiones-regulares.md) y [05](05-automatas.md). Falta programarlos: hoy el lexer los marca como `NO_CLASIFICADO`.
+> Los comentarios (`//`, `/* */`), ubicaciones (`@A1`), literales con unidad (`30C`, `80.5%`, `10min`, `500lx`, `400ppm`), cadenas (`"..."`), operadores (`>`, `>=`, `!=`, `->`) y delimitadores (`{ } ( ) ;`) de este ejemplo están **especificados** en [03](03-tabla-de-tokens.md), [04](04-expresiones-regulares.md) y [05](05-automatas.md) y **programados** en `Lexer.java` (2026-12-07). Cómo probarlos: [13](13-como-probar.md).
 
 ---
 
@@ -341,9 +341,9 @@ Lo que la materia pide definir para el analizador léxico:
 - [x] Errores morfológicos a detectar (LEX-001 … LEX-007) — [06](06-errores-lexicos.md)
 - [x] Tabla de símbolos — [12](12-tabla-de-simbolos.md)
 
-Todo lo anterior está **especificado**; falta programarlo en `Lexer.java` (hoy solo reconoce palabras reservadas e identificadores).
+Todo lo anterior está **especificado y programado** en `Lexer.java` (2026-12-07). Cómo probarlo: [13](13-como-probar.md).
 
-Etapas posteriores (otras unidades): analizador sintáctico → análisis semántico → simulador.
+Después del léxico se programó el analizador sintáctico ([14](14-analizador-sintactico.md)), que es la última fase del proyecto.
 
 ---
 

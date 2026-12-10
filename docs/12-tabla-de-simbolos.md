@@ -1,6 +1,6 @@
 # 12 · Tabla de símbolos
 
-> **Estado:** diseño **confirmado** el 2026-12-04 ([08](08-decisiones.md)). En el código ya están `nombre`, `primeraLinea` y `apariciones`; faltan por programar `token` y `lineas`.
+> **Estado:** diseño **confirmado** el 2026-12-04 ([08](08-decisiones.md)). Programada por completo el 2026-12-07: `nombre`, `token`, `primeraLinea`, `lineas` y `apariciones`.
 
 ## 1. Qué es y para qué sirve
 
@@ -30,12 +30,12 @@ La **tabla de símbolos** guarda **cada identificador distinto** que escribe el 
 |---|---|---|---|
 | `#` | Número de símbolo, en orden de aparición | `2` | Se calcula al mostrarla |
 | `nombre` | El lexema del identificador | `temp` | ✅ |
-| `token` | Siempre `ID` en esta etapa | `ID` | Por programar |
+| `token` | Siempre `ID` en esta etapa | `ID` | ✅ |
 | `primeraLinea` | Línea donde aparece por primera vez | `2` | ✅ |
-| `lineas` | Todas las líneas donde aparece | `2, 6` | Por programar |
+| `lineas` | Todas las líneas donde aparece | `2, 6` | ✅ |
 | `apariciones` | Cuántas veces aparece en total | `2` | ✅ |
 
-### Las llenará el sintáctico/semántico (etapas siguientes)
+### Las llena el sintáctico (`categoria`, `tipo`, `ubicacion`, `lineaDeclaracion`: programadas el 2026-12-09)
 
 Salen de las **declaraciones** de BDL, que siempre tienen la misma forma:
 
@@ -130,7 +130,9 @@ Programa de la diapositiva 5 (Invernadero.bdl, versión resumida):
 
 En este programa, la tabla de tokens tiene **8 filas** `ID` y la de símbolos, **4**.
 
-### La misma tabla después del sintáctico/semántico (etapa futura)
+### La misma tabla después del sintáctico
+
+> Programado: el parser devuelve una `Declaracion` por cada nombre declarado ([14](14-analizador-sintactico.md) §4) y el IDE la junta con esta tabla. La columna `unidad` sería del semántico, que queda fuera del alcance.
 
 | # | nombre | categoria | tipo | unidad | ubicacion | lineaDeclaracion |
 |---|---|---|---|---|---|---|
@@ -154,7 +156,7 @@ La tabla de símbolos permite detectar después estos errores. **Ninguno es léx
 
 | Pieza | Archivo | Estado |
 |---|---|---|
-| Fila de la tabla | `backend/src/main/java/bdl/lexer/Simbolo.java` — record `(nombre, primeraLinea, apariciones)` | ✅ · falta programar `token` y `lineas` |
+| Fila de la tabla | `backend/src/main/java/bdl/lexer/Simbolo.java` — record `(nombre, token, primeraLinea, lineas, apariciones)` | ✅ |
 | Insertar/actualizar | `Lexer.anotarEnTablaDeSimbolos()` | ✅ |
 | Se envía al IDE | `ResultadoLexico.simbolos()` → JSON → `frontend/src/tablas.ts` → `mostrarSimbolos()` | ✅ |
 | Prueba | `LexerTest.tablaDeSimbolosCuentaApariciones()` | ✅ |

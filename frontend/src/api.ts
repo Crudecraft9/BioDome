@@ -5,7 +5,7 @@
 //  Este es el ÚNICO archivo del frontend que habla con el backend.
 //
 //  1. Las "interface" describen la forma del JSON que manda Java.
-//     Son copias de los records de backend/src/main/java/bdl/lexer/.
+//     Son copias de los records de backend/src/main/java/bdl/lexer/ y bdl/parser/.
 //     Si cambias un record en Java, cambia aquí también la interfaz.
 //
 //  2. Las funciones usan fetch() para hacer peticiones HTTP a /api/...
@@ -20,7 +20,7 @@
 /** Igual que bdl.lexer.Token */
 export interface Token {
   tipo: string; // "PR_SENSOR", "ID", ...
-  categoria: string; // "PALABRA_RESERVADA", "IDENTIFICADOR", "NO_CLASIFICADO", "FIN"
+  categoria: string; // "PALABRA_RESERVADA", "IDENTIFICADOR", "LITERAL", "OPERADOR", "DELIMITADOR", "FIN"
   lexema: string; // el texto tal cual: "sensor"
   linea: number;
   columna: number;
@@ -37,7 +37,9 @@ export interface ErrorLexico {
 /** Igual que bdl.lexer.Simbolo */
 export interface Simbolo {
   nombre: string;
+  token: string; // siempre "ID" en el léxico
   primeraLinea: number;
+  lineas: number[]; // todas las líneas donde aparece
   apariciones: number;
 }
 
@@ -46,6 +48,45 @@ export interface ResultadoLexico {
   tokens: Token[];
   errores: ErrorLexico[];
   simbolos: Simbolo[];
+}
+
+/** Igual que bdl.parser.Nodo — un nodo del árbol sintáctico */
+export interface Nodo {
+  tipo: string; // "dome", "sensor", "if", "comparación", "ID", ...
+  valor: string; // nombre, operador o número ("" si no tiene)
+  linea: number;
+  columna: number;
+  hijos: Nodo[]; // los nodos que están dentro de este
+}
+
+/** Igual que bdl.parser.ErrorSintactico (misma forma que ErrorLexico, con código SIN-...) */
+export interface ErrorSintactico {
+  codigo: string;
+  mensaje: string;
+  linea: number;
+  columna: number;
+}
+
+/** Igual que bdl.parser.Declaracion — lo que el parser sabe de cada nombre declarado */
+export interface Declaracion {
+  nombre: string;
+  categoria: string; // "domo", "sensor" o "actuador"
+  tipo: string; // "temperature", "irrigation", ... ("" para el domo)
+  ubicacion: string; // "@A1" ("" para el domo)
+  linea: number;
+}
+
+/** Igual que bdl.parser.ResultadoSintactico */
+export interface ResultadoSintactico {
+  arbol: Nodo;
+  errores: ErrorSintactico[];
+  declaraciones: Declaracion[];
+}
+
+/** La respuesta de POST /api/analizar: una parte por cada fase */
+export interface ResultadoAnalisis {
+  lexico: ResultadoLexico;
+  sintactico: ResultadoSintactico;
 }
 
 /** Cada elemento de la respuesta de GET /api/reservadas */
@@ -63,6 +104,23 @@ export interface PalabraReservada {
  */
 export async function analizarLexico(codigo: string): Promise<ResultadoLexico> {
   const respuesta = await fetch('/api/lex', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ codigo: codigo }),
+  });
+
+  if (!respuesta.ok) {
+    throw new Error(`El backend respondió con error HTTP ${respuesta.status}`);
+  }
+  return await respuesta.json();
+}
+
+/**
+ * Manda el código al backend para que haga el análisis léxico Y el sintáctico.
+ *   POST /api/analizar   con body  { "codigo": "..." }
+ */
+export async function analizarCodigo(codigo: string): Promise<ResultadoAnalisis> {
+  const respuesta = await fetch('/api/analizar', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ codigo: codigo }),

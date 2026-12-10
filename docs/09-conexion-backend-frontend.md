@@ -140,7 +140,7 @@ flowchart LR
 
 ## Cómo agregar un endpoint nuevo
 
-Ejemplo: cuando exista el parser, un `POST /api/parse`.
+Así se hizo con el parser: `POST /api/analizar` corre el léxico y el sintáctico, y es la ruta que usa hoy el IDE (`analizarCodigo()` en `api.ts`). `/api/lex` sigue existiendo y funciona igual que se explica arriba.
 
 1. **Backend** — en `Servidor.java`:
    ```java

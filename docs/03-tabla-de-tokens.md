@@ -15,19 +15,18 @@ Cada fila de esta tabla debe tener su ER en [04](04-expresiones-regulares.md) y 
 | `PR_*` (23) | Palabra reservada | Ver [02](02-palabras-reservadas.md) | `dome`, `if` | Se reconoce como palabra y se busca en la tabla de reservadas |
 | `ID` | Identificador | *(provisional)* letra o `_`, seguida de letras, dígitos o `_` | `Tropical01`, `humedadSuelo` | Si no es reservada, se registra en la tabla de símbolos |
 | `EOF` | Fin | — | — | Marca el final del archivo |
-| `NO_CLASIFICADO` | Temporal | cualquier carácter no cubierto | `{`, `@`, `3` | Marcador mientras se especifica el resto. **Se eliminará** cuando todo esté definido |
 
 ## Elementos que se descartan
 
 | Elemento | Patrón | Acción |
 |---|---|---|
 | Espacio en blanco | espacio, tabulador, `\r`, `\n` | Se ignora; actualiza línea y columna |
-| Comentario de línea | `//[^\n]*` *(especificado, aún no programado)* | Se ignora |
-| Comentario de bloque | `/\*([^*]\|\*+[^*/])*\*+/` *(especificado, aún no programado)* | Se ignora; puede ocupar varias líneas (actualiza la línea). No se anida |
+| Comentario de línea | `//[^\n]*` | Se ignora |
+| Comentario de bloque | `/\*([^*]\|\*+[^*/])*\*+/` | Se ignora; puede ocupar varias líneas (actualiza la línea). No se anida |
 
-## Especificados (aún no programados)
+## Literales, operadores y delimitadores (programados)
 
-Tomados de la presentación del equipo (diapositivas 8 y 9), más lo que se decidió el 2026-12-04 ([08](08-decisiones.md)): `LIT_LUZ`, `LIT_CO2`, comentario de bloque y escapes del texto. La ER formal de cada uno está en [04](04-expresiones-regulares.md) y su autómata en [05](05-automatas.md) (secciones 5.3–5.8). Hoy el lexer todavía los marca como `NO_CLASIFICADO`.
+Tomados de la presentación del equipo (diapositivas 8 y 9), más lo que se decidió el 2026-12-04 ([08](08-decisiones.md)): `LIT_LUZ`, `LIT_CO2`, comentario de bloque y escapes del texto. La ER formal de cada uno está en [04](04-expresiones-regulares.md) y su autómata en [05](05-automatas.md) (secciones 5.3–5.8). Programados en `Lexer.java` el 2026-12-07; cómo probarlos en [13](13-como-probar.md).
 
 ### Literales
 

@@ -13,8 +13,9 @@ package bdl.lexer;
  *        │       └─ cómo se escribe en el código .bdl
  *        └─ nombre del token
  *
- * Los tokens que NO son palabras reservadas (ID, NO_CLASIFICADO, EOF)
- * llevan null en lugar del texto.
+ * Los tokens que NO son palabras reservadas (ID, literales, operadores,
+ * delimitadores y EOF) llevan null en lugar del texto, porque no tienen
+ * un texto fijo ("25", "30C" y "@A1" son lexemas distintos del mismo tipo).
  *
  * ► Para agregar una palabra reservada nueva solo hay que añadir una línea aquí.
  *   La tabla de reservadas (PalabrasReservadas) se arma sola a partir de esta lista.
@@ -57,8 +58,34 @@ public enum TipoToken {
     PR_FALSE("false", "Literal booleano falso."),
 
     // ── Tokens que NO son palabras reservadas ───────────────────
+    //    (llevan null porque no tienen un texto fijo)
     ID(null, "Identificador definido por el usuario."),
-    NO_CLASIFICADO(null, "Pendiente de especificar (literal, operador, delimitador...)."),
+
+    // Literales (docs/03 y docs/05 §5.3–5.5)
+    LIT_ENTERO(null, "Número entero: 25"),
+    LIT_REAL(null, "Número con decimales: 25.5"),
+    LIT_TEMP(null, "Temperatura en grados Celsius: 30C, 25.5C"),
+    LIT_HUMEDAD(null, "Porcentaje de humedad: 40%, 80.5%"),
+    LIT_TIEMPO(null, "Duración: 500ms, 5s, 10min, 2h"),
+    LIT_LUZ(null, "Intensidad luminosa en lux: 500lx"),
+    LIT_CO2(null, "Concentración de CO2 en ppm: 800ppm"),
+    LIT_UBICACION(null, "Posición física: @A1"),
+    LIT_TEXTO(null, "Texto entre comillas: \"Alerta\""),
+
+    // Operadores (docs/05 §5.6)
+    OP_REL(null, "Operador relacional: < > <= >= == !="),
+    OP_ASIG(null, "Asignación: ="),
+    OP_DIR(null, "Duración de una acción: ->"),
+    OP_ARIT(null, "Operador aritmético: + - * /"),
+
+    // Delimitadores (docs/05 §5.7)
+    LLAVE_A(null, "Abre bloque: {"),
+    LLAVE_C(null, "Cierra bloque: }"),
+    PAREN_A(null, "Abre paréntesis: ("),
+    PAREN_C(null, "Cierra paréntesis: )"),
+    PUNTO_COMA(null, "Fin de instrucción: ;"),
+    COMA(null, "Separador: ,"),
+
     EOF(null, "Fin de archivo.");
 
     // ── Datos que guarda cada valor del enum ────────────────────
@@ -85,8 +112,8 @@ public enum TipoToken {
     }
 
     /**
-     * Grupo al que pertenece el token. El IDE lo usa para dar color:
-     * azul = PALABRA_RESERVADA, verde = IDENTIFICADOR, ámbar = NO_CLASIFICADO.
+     * Grupo al que pertenece el token. El IDE lo usa para dar color.
+     * Se deduce del nombre: LIT_… es literal, OP_… es operador.
      */
     public String categoria() {
         if (esReservada()) {
@@ -98,6 +125,12 @@ public enum TipoToken {
         if (this == EOF) {
             return "FIN";
         }
-        return "NO_CLASIFICADO";
+        if (name().startsWith("LIT_")) {
+            return "LITERAL";
+        }
+        if (name().startsWith("OP_")) {
+            return "OPERADOR";
+        }
+        return "DELIMITADOR";
     }
 }

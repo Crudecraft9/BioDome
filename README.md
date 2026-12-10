@@ -34,14 +34,15 @@ Proyecto de la materia **Lenguajes y Autómatas I**. Este repositorio contiene e
 | Palabras reservadas (23) | ✅ definidas e implementadas |
 | Identificadores + tabla de símbolos | ✅ |
 | Línea / columna de cada token | ✅ |
-| Literales (números, unidades, ubicaciones, texto) | 📄 especificados, falta programar |
-| Operadores y delimitadores | 📄 especificados, falta programar |
-| Comentarios (`//` y `/* */`) | 📄 especificados, falta programar |
+| Literales (números, unidades, ubicaciones, texto) | ✅ |
+| Operadores y delimitadores | ✅ |
+| Comentarios (`//` y `/* */`) | ✅ |
 | Expresiones regulares y autómatas formales | ✅ en [`docs/`](docs/README.md) (54 autómatas por lexema + AFD unido) |
-| Catálogo de errores léxicos (LEX-001 … LEX-007) | 📄 especificado, falta programar |
-| Parser, análisis semántico, simulador | ⏳ siguientes entregas |
+| Catálogo de errores léxicos (LEX-001 … LEX-007) | ✅ |
+| Analizador sintáctico (gramática, árbol, errores SIN-001 … SIN-006) | ✅ |
+| Análisis semántico, simulador | — fuera del alcance del proyecto |
 
-Todo lo que aún no tiene clase de token se emite como `NO_CLASIFICADO` (se ve en **ámbar** en el IDE). No es un error, solo significa que falta especificarlo.
+El compilador llega **hasta el analizador sintáctico**: léxico ([`docs/03`](docs/03-tabla-de-tokens.md)–[`06`](docs/06-errores-lexicos.md)) y sintáctico ([`docs/14`](docs/14-analizador-sintactico.md)) están completos. **Cómo probarlo** (pruebas automáticas, IDE y API, con programas de prueba listos): [`docs/13-como-probar.md`](docs/13-como-probar.md). **Ejemplos para mostrar el proyecto:** [`docs/15-ejemplos-para-la-demo.md`](docs/15-ejemplos-para-la-demo.md). **Qué hace cada archivo y carpeta:** [`docs/16-recorrido-del-codigo.md`](docs/16-recorrido-del-codigo.md).
 
 ---
 
@@ -65,10 +66,17 @@ BioDome/
 │       │   │   ├── Simbolo.java             ← entrada de la tabla de símbolos
 │       │   │   ├── ErrorLexico.java         ← (código, mensaje, línea, columna)
 │       │   │   └── ResultadoLexico.java     ← tokens + errores + símbolos
+│       │   ├── parser/
+│       │   │   ├── Parser.java              ← el analizador sintáctico (un método por regla)
+│       │   │   ├── Nodo.java                ← nodo del árbol sintáctico
+│       │   │   ├── ErrorSintactico.java     ← (código, mensaje, línea, columna)
+│       │   │   ├── Declaracion.java         ← categoría, tipo y ubicación de cada nombre
+│       │   │   └── ResultadoSintactico.java ← árbol + errores + declaraciones
 │       │   └── api/
 │       │       └── Servidor.java            ← API HTTP
-│       └── test/java/bdl/lexer/
-│           └── LexerTest.java               ← pruebas JUnit
+│       └── test/java/bdl/
+│           ├── lexer/LexerTest.java         ← pruebas JUnit del léxico
+│           └── parser/ParserTest.java       ← pruebas JUnit del sintáctico
 └── frontend/                 ← Vite + TypeScript (puerto 5173)
     ├── package.json
     ├── vite.config.ts        ← redirige /api → backend :7070
@@ -76,6 +84,7 @@ BioDome/
     └── src/
         ├── main.ts           ← punto de entrada: qué pasa al pulsar Analizar
         ├── editor.ts         ← editor (números de línea, Tab, Ctrl+Enter)
+        ├── resaltado.ts      ← colores del código mientras se escribe (como MatrixCore)
         ├── tablas.ts         ← tablas de resultados y pestañas
         ├── api.ts            ← ÚNICO archivo que habla con el backend
         └── style.css
@@ -202,7 +211,7 @@ Revisa los tipos con TypeScript y genera la versión optimizada en `frontend/dis
 
 Sigue estos pasos en orden. Si todos pasan, el proyecto está bien instalado.
 
-### ✅ Paso 1 — Pruebas unitarias del lexer
+### ✅ Paso 1 — Pruebas unitarias (léxico y sintáctico)
 
 ```bash
 cd backend
@@ -214,22 +223,12 @@ mvn test
 **Resultado esperado** (al final de la salida):
 
 ```
-[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 29, Failures: 0, Errors: 0, Skipped: 0   ← LexerTest
+[INFO] Tests run: 26, Failures: 0, Errors: 0, Skipped: 0   ← ParserTest
 [INFO] BUILD SUCCESS
 ```
 
-Qué comprueban las 8 pruebas (`LexerTest.java`):
-
-| Prueba | Qué verifica |
-|---|---|
-| `reconoceTodasLasPalabrasReservadas` | Cada una de las 23 reservadas produce su token `PR_*` |
-| `hayVeintitresPalabrasReservadas` | La tabla tiene exactamente 23 entradas |
-| `palabraMasLargaQueReservadaEsIdentificador` | `sensorAgua` es `ID`, no `PR_SENSOR` + `ID` |
-| `sensibleAMayusculas` | `dome` → `PR_DOME`, pero `Dome` → `ID` |
-| `declaracionDeSensor` | `sensor temperature temp` → `PR_SENSOR PR_TEMPERATURE ID` |
-| `llevaLineaYColumna` | Línea y columna correctas después de un salto de línea |
-| `caracteresSinEspecificarQuedanNoClasificados` | `{` → `NO_CLASIFICADO` |
-| `tablaDeSimbolosCuentaApariciones` | La tabla de símbolos registra primera línea y número de apariciones |
+Las 29 pruebas de `LexerTest.java` cubren cada autómata y cada error LEX-001 … LEX-007. Las 26 de `ParserTest.java` cubren cada regla de la gramática y cada error SIN-001 … SIN-006. Qué comprueba cada una y cómo leer una falla: [`docs/13-como-probar.md`](docs/13-como-probar.md) §2 y §6.
 
 ### ✅ Paso 2 — API del backend
 
@@ -256,7 +255,7 @@ curl -s -X POST http://localhost:7070/api/lex -H "Content-Type: application/json
     {"tipo":"EOF","categoria":"FIN","lexema":"","linea":1,"columna":24}
   ],
   "errores": [],
-  "simbolos": [{"nombre":"temp","primeraLinea":1,"apariciones":1}]
+  "simbolos": [{"nombre":"temp","token":"ID","primeraLinea":1,"lineas":[1],"apariciones":1}]
 }
 ```
 
@@ -266,9 +265,10 @@ Lista de palabras reservadas: abre http://localhost:7070/api/reservadas en el na
 
 Con backend y frontend corriendo, abre http://localhost:5173 y comprueba:
 
-- [ ] Se carga el editor con un programa de ejemplo y aparece arriba un mensaje verde tipo `66 tokens · 0 errores · 36 sin clasificar`.
-- [ ] En la pestaña **Tokens**: `dome` aparece como `PR_DOME` (azul), `Tropical01` como `ID` (verde) y `{` como `NO_CLASIFICADO` (ámbar).
-- [ ] La pestaña **Símbolos** lista los identificadores (`Tropical01`, `temp`, `humedad`, …) con su número de apariciones.
+- [ ] Se carga el editor con un programa de ejemplo y aparece arriba un mensaje verde: `49 tokens · 4 símbolos · 0 errores léxicos`.
+- [ ] En la pestaña **Tokens**: `dome` aparece como `PR_DOME` (azul), `Tropical01` como `ID` (verde), `@A1` como `LIT_UBICACION` (ámbar), `>=` como `OP_REL` (morado) y `{` como `LLAVE_A` (gris).
+- [ ] La pestaña **Símbolos** lista los identificadores (`Tropical01`, `temp`, `humedad`, `ventilador`) con su token, sus líneas y número de apariciones.
+- [ ] Pega el programa con errores de [`docs/13-como-probar.md`](docs/13-como-probar.md) §5.2: la pestaña **Errores** muestra LEX-001 … LEX-007 con su línea y columna.
 - [ ] La pestaña **Palabras reservadas** muestra las 23 con su descripción.
 - [ ] Al hacer clic en una fila de tokens, el cursor del editor salta a esa posición.
 - [ ] Escribe `sensorAgua` en el editor y pulsa **Analizar** (o `Ctrl + Enter`): debe salir como `ID`.
@@ -286,7 +286,7 @@ Con backend y frontend corriendo, abre http://localhost:5173 y comprueba:
 | Ir a un token / error | Clic en la fila de la tabla |
 | Ver tokens / símbolos / errores / reservadas | Pestañas del panel derecho |
 
-Colores de categoría: **azul** = palabra reservada · **verde** = identificador · **ámbar** = no clasificado (pendiente de especificar).
+Colores de categoría: **azul** = palabra reservada · **verde** = identificador · **ámbar** = literal · **morado** = operador · **gris** = delimitador.
 
 ---
 
@@ -303,11 +303,24 @@ Analiza léxicamente un programa BDL.
 
 | Objeto | Campos |
 |---|---|
-| `Token` | `tipo` (p. ej. `PR_IF`, `ID`), `categoria` (`PALABRA_RESERVADA`, `IDENTIFICADOR`, `NO_CLASIFICADO`, `FIN`), `lexema`, `linea`, `columna` |
-| `ErrorLexico` | `codigo`, `mensaje`, `linea`, `columna` |
-| `Simbolo` | `nombre`, `primeraLinea`, `apariciones` |
+| `Token` | `tipo` (p. ej. `PR_IF`, `ID`), `categoria` (`PALABRA_RESERVADA`, `IDENTIFICADOR`, `LITERAL`, `OPERADOR`, `DELIMITADOR`, `FIN`), `lexema`, `linea`, `columna` |
+| `ErrorLexico` | `codigo` (`LEX-001` … `LEX-007`), `mensaje`, `linea`, `columna` |
+| `Simbolo` | `nombre`, `token`, `primeraLinea`, `lineas`, `apariciones` |
 
 La lista de tokens siempre termina con un token `EOF`.
+
+### `POST /api/analizar`
+
+Análisis léxico **y** sintáctico. Es la que usa el IDE.
+
+- **Body:** `{ "codigo": "<texto del programa>" }`
+- **Respuesta:** `{ lexico: <lo mismo que /api/lex>, sintactico: { arbol: Nodo, errores: ErrorSintactico[], declaraciones: Declaracion[] } }`
+
+| Objeto | Campos |
+|---|---|
+| `Nodo` | `tipo` (`dome`, `sensor`, `if`, `comparación`, `ID`…), `valor`, `linea`, `columna`, `hijos` |
+| `ErrorSintactico` | `codigo` (`SIN-001` … `SIN-006`), `mensaje`, `linea`, `columna` |
+| `Declaracion` | `nombre`, `categoria` (`domo`, `sensor`, `actuador`), `tipo`, `ubicacion`, `linea` |
 
 ### `GET /api/reservadas`
 
@@ -322,7 +335,7 @@ Devuelve `[{ palabra, token, descripcion }]` con las 23 palabras reservadas.
 | `'mvn' no se reconoce como un comando` | Maven no está en el `Path` | Ver [Instalar Maven en Windows](#instalar-maven-en-windows-si-no-lo-tienes) y reabrir la terminal |
 | `JAVA_HOME is not defined correctly` | Falta la variable `JAVA_HOME` | Crear `JAVA_HOME` apuntando a la carpeta del JDK (sin `\bin`) |
 | `release version 21 not supported` | JDK menor a 21 | Instalar JDK 21+ y actualizar `JAVA_HOME` |
-| `Port 7070 is already in use` / `BindException` | Ya hay un backend corriendo | Cerrar la otra terminal o el proceso Java que usa el puerto |
+| `Port 7070 is already in use` / `Port already in use` / `BindException` | Ya hay un backend corriendo (otra terminal, el IDE de Java o una vista previa) | Cerrar la otra terminal. Si no saben cuál es, en PowerShell: `Stop-Process -Id (Get-NetTCPConnection -LocalPort 7070 -State Listen).OwningProcess` y volver a arrancar |
 | Vite usa el puerto 5174 en vez de 5173 | Ya hay otro frontend corriendo | Usar la URL que imprime Vite o cerrar el otro |
 | `npm.ps1 no se puede cargar porque la ejecución de scripts está deshabilitada` | Política de PowerShell | Usar `npm.cmd install` / `npm.cmd run dev`, o ejecutar desde CMD o Git Bash |
 | El IDE dice *"No se pudo conectar con el backend"* | El backend no está corriendo | Arrancar la Terminal 1 (`mvn compile exec:java`) |

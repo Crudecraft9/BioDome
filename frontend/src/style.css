@@ -62,7 +62,7 @@ section { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .titulo { padding: 6px 12px; color: var(--tenue); font-size: 12px; border-bottom: 1px solid var(--borde); }
 
 .editor-cuerpo { flex: 1; display: flex; min-height: 0; }
-#lineas, #codigo {
+#lineas, #codigo, #resaltado {
   margin: 0;
   padding: 10px 8px;
   font: 14px/1.5 var(--mono);
@@ -77,16 +77,36 @@ section { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   min-width: 44px;
   user-select: none;
 }
-#codigo {
-  flex: 1;
-  resize: none;
+/* Dos capas encimadas (resaltado.ts): abajo el código pintado, arriba el textarea */
+.capas { position: relative; flex: 1; min-width: 0; background: var(--fondo); }
+#codigo, #resaltado {
+  position: absolute;
+  inset: 0;
   border: 0;
-  outline: none;
-  background: var(--fondo);
-  color: var(--texto);
   white-space: pre;
   tab-size: 4;
+  overflow: auto;
 }
+#resaltado {
+  color: var(--texto);
+  overflow: hidden;      /* se desplaza junto con el textarea (editor.ts) */
+  pointer-events: none;  /* los clics pasan al textarea */
+}
+#codigo {
+  resize: none;
+  outline: none;
+  background: transparent;
+  color: transparent;            /* la letra se ve en la capa de abajo... */
+  caret-color: var(--texto);     /* ...pero el cursor sí se ve */
+}
+#codigo::selection { background: rgba(111, 168, 220, 0.35); color: transparent; }
+
+/* Colores del código, los mismos que el editor de MatrixCore (tema oscuro) */
+.c-reservada { color: rgb(197, 134, 192); font-weight: bold; }
+.c-numero { color: rgb(181, 206, 168); }
+.c-texto { color: rgb(206, 145, 120); }
+.c-comentario { color: rgb(106, 153, 85); font-style: italic; }
+.c-ubicacion { color: var(--ambar); }
 
 .pestanas { display: flex; border-bottom: 1px solid var(--borde); overflow-x: auto; }
 .pestanas button {
@@ -128,4 +148,18 @@ td {
 /* Color según la categoría del token (la pone tablas.ts) */
 .PALABRA_RESERVADA { color: var(--azul); }
 .IDENTIFICADOR { color: var(--verde); }
-.NO_CLASIFICADO { color: var(--ambar); }
+.LITERAL { color: var(--ambar); }
+.OPERADOR { color: #c792ea; }
+.DELIMITADOR { color: var(--tenue); }
+
+/* ── Errores: el código se pinta según la fase ── */
+.LEXICO { color: var(--ambar); white-space: nowrap; }
+.SINTACTICO { color: var(--rojo); white-space: nowrap; }
+
+/* ── Árbol sintáctico ── */
+.arbol { padding: 8px 12px; font: 13px/1.6 var(--mono); }
+.nodo { white-space: pre; cursor: pointer; }
+.nodo:hover { background: var(--panel); }
+.nodo .rama { color: var(--tenue); }
+.nodo b { color: var(--azul); font-weight: 500; }
+.nodo .valor { color: var(--verde); }

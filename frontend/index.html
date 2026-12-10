@@ -17,7 +17,10 @@
         <div class="titulo">Código fuente <small>.bdl</small></div>
         <div class="editor-cuerpo">
           <pre id="lineas" aria-hidden="true">1</pre>
-          <textarea id="codigo" spellcheck="false"></textarea>
+          <div class="capas">
+            <pre id="resaltado" aria-hidden="true"></pre>
+            <textarea id="codigo" spellcheck="false"></textarea>
+          </div>
         </div>
       </section>
 
@@ -25,6 +28,7 @@
         <nav class="pestanas">
           <button data-tab="tokens" class="activa">Tokens <b id="n-tokens">0</b></button>
           <button data-tab="simbolos">Símbolos <b id="n-simbolos">0</b></button>
+          <button data-tab="arbol">Árbol</button>
           <button data-tab="errores">Errores <b id="n-errores">0</b></button>
           <button data-tab="reservadas">Palabras reservadas</button>
         </nav>
@@ -32,7 +36,10 @@
           <table><thead><tr><th>#</th><th>Lexema</th><th>Token</th><th>Categoría</th><th>Lín</th><th>Col</th></tr></thead><tbody></tbody></table>
         </div>
         <div class="panel" id="tab-simbolos">
-          <table><thead><tr><th>Identificador</th><th>Primera línea</th><th>Apariciones</th></tr></thead><tbody></tbody></table>
+          <table><thead><tr><th>#</th><th>Identificador</th><th>Token</th><th>Categoría</th><th>Tipo</th><th>Ubicación</th><th>Primera línea</th><th>Líneas</th><th>Apariciones</th></tr></thead><tbody></tbody></table>
+        </div>
+        <div class="panel" id="tab-arbol">
+          <div id="arbol" class="arbol"></div>
         </div>
         <div class="panel" id="tab-errores">
           <table><thead><tr><th>Código</th><th>Mensaje</th><th>Lín</th><th>Col</th></tr></thead><tbody></tbody></table>

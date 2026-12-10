@@ -193,7 +193,7 @@ Se descarta; `\n` incrementa la línea y reinicia la columna.
 
 ---
 
-> **Secciones 5.3 a 5.8:** especificadas a partir de la tabla de tokens de la presentación (diapositivas 8 y 9). **Todavía no están programadas**: hoy el lexer los marca como `NO_CLASIFICADO`.
+> **Secciones 5.3 a 5.8:** especificadas a partir de la tabla de tokens de la presentación (diapositivas 8 y 9). **Programadas** el 2026-12-07: cada autómata es un método `leerXxx()` de `Lexer.java` (ver [13](13-como-probar.md) §6.1).
 > PDF con todos los diagramas: [automatas-tokens.pdf](automatas-tokens.pdf). Se generan con `python docs/img/generar_afd_tokens.py`.
 >
 > **Etiquetas:** `D` = dígito · `M` = mayúscula `[A-Z]` · `otro` = cualquier carácter sin flecha propia en ese estado.

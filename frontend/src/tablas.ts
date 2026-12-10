@@ -2,11 +2,11 @@
 //  tablas.ts — LAS TABLAS DE RESULTADOS (panel derecho)
 // ════════════════════════════════════════════════════════════════════
 //
-//  Recibe los datos que mandó el backend y los escribe en las tablas
-//  de las pestañas: Tokens, Símbolos, Errores y Palabras reservadas.
+//  Recibe los datos que mandó el backend y los escribe en las pestañas:
+//  Tokens, Símbolos, Árbol, Errores y Palabras reservadas.
 // ════════════════════════════════════════════════════════════════════
 
-import { ErrorLexico, PalabraReservada, Simbolo, Token } from './api';
+import { Declaracion, ErrorLexico, ErrorSintactico, Nodo, PalabraReservada, Simbolo, Token } from './api';
 
 // ── Llenar cada tabla ───────────────────────────────────────────────
 
@@ -21,7 +21,7 @@ export function mostrarTokens(tokens: Token[], alDarClic: (token: Token) => void
     const token = tokens[i];
     const fila = agregarFila(tabla, [i + 1, token.lexema, token.tipo, token.categoria, token.linea, token.columna]);
 
-    fila.cells[3].className = token.categoria; // la clase CSS da el color (azul, verde, ámbar)
+    fila.cells[3].className = token.categoria; // la clase CSS da el color según la categoría (style.css)
     fila.onclick = function () {
       alDarClic(token);
     };
@@ -30,21 +30,52 @@ export function mostrarTokens(tokens: Token[], alDarClic: (token: Token) => void
   ponerContador('n-tokens', tokens.length);
 }
 
-export function mostrarSimbolos(simbolos: Simbolo[]): void {
+/**
+ * Escribe la tabla de símbolos.
+ * Las primeras columnas las llena el léxico (simbolos); categoría, tipo y
+ * ubicación las llena el sintáctico (declaraciones). Se juntan por el nombre.
+ */
+export function mostrarSimbolos(simbolos: Simbolo[], declaraciones: Declaracion[]): void {
   const tabla = vaciarTabla('tab-simbolos');
 
-  for (const simbolo of simbolos) {
-    agregarFila(tabla, [simbolo.nombre, simbolo.primeraLinea, simbolo.apariciones]);
+  for (let i = 0; i < simbolos.length; i++) {
+    const s = simbolos[i];
+
+    // Buscar la declaración de este nombre (si no se declaró, se queda en blanco)
+    let categoria = '';
+    let tipo = '';
+    let ubicacion = '';
+    for (const d of declaraciones) {
+      if (d.nombre === s.nombre) {
+        categoria = d.categoria;
+        tipo = d.tipo;
+        ubicacion = d.ubicacion;
+        break;
+      }
+    }
+
+    agregarFila(tabla, [i + 1, s.nombre, s.token, categoria, tipo, ubicacion,
+      s.primeraLinea, s.lineas.join(', '), s.apariciones]);
   }
 
   ponerContador('n-simbolos', simbolos.length);
 }
 
-export function mostrarErrores(errores: ErrorLexico[], alDarClic: (error: ErrorLexico) => void): void {
+/**
+ * Escribe los errores de las dos fases en una sola tabla.
+ * El código dice de qué fase es: LEX-... léxico, SIN-... sintáctico.
+ */
+export function mostrarErrores(
+  erroresLexicos: ErrorLexico[],
+  erroresSintacticos: ErrorSintactico[],
+  alDarClic: (error: ErrorLexico) => void,
+): void {
   const tabla = vaciarTabla('tab-errores');
+  const errores = erroresLexicos.concat(erroresSintacticos);
 
   for (const error of errores) {
     const fila = agregarFila(tabla, [error.codigo, error.mensaje, error.linea, error.columna]);
+    fila.cells[0].className = error.codigo.startsWith('LEX') ? 'LEXICO' : 'SINTACTICO';
     fila.onclick = function () {
       alDarClic(error);
     };
@@ -58,6 +89,68 @@ export function mostrarPalabrasReservadas(palabras: PalabraReservada[]): void {
 
   for (const p of palabras) {
     agregarFila(tabla, [p.palabra, p.token, p.descripcion]);
+  }
+}
+
+// ── Árbol sintáctico ────────────────────────────────────────────────
+
+/**
+ * Dibuja el árbol como texto con ramas, un renglón por nodo:
+ *
+ *     programa
+ *     └─ dome Tropical01
+ *        ├─ sensor temp
+ *        │  ├─ tipo temperature
+ *        │  └─ ubicación @A1
+ *        └─ every 10min
+ *
+ * Al dar clic en un renglón se ejecuta alDarClic con ese nodo (para ir a su línea).
+ */
+export function mostrarArbol(arbol: Nodo, alDarClic: (nodo: Nodo) => void): void {
+  const contenedor = document.getElementById('arbol') as HTMLDivElement;
+  contenedor.innerHTML = '';
+  dibujarNodo(contenedor, arbol, '', '', alDarClic);
+}
+
+/**
+ * Dibuja un nodo y luego, uno por uno, a sus hijos (es recursiva, como el parser).
+ *   ramaPropia:  lo que va antes del nombre de ESTE nodo ("├─ " o "└─ ")
+ *   ramaHijos:   lo que va antes de sus hijos ("│  " si hay más hermanos abajo, "   " si no)
+ */
+function dibujarNodo(
+  contenedor: HTMLElement,
+  nodo: Nodo,
+  ramaPropia: string,
+  ramaHijos: string,
+  alDarClic: (nodo: Nodo) => void,
+): void {
+  const renglon = document.createElement('div');
+  renglon.className = 'nodo';
+
+  const rama = document.createElement('span');
+  rama.className = 'rama';
+  rama.textContent = ramaPropia;
+
+  const tipo = document.createElement('b');
+  tipo.textContent = nodo.tipo;
+
+  const valor = document.createElement('span');
+  valor.className = 'valor';
+  valor.textContent = nodo.valor === '' ? '' : ' ' + nodo.valor;
+
+  renglon.append(rama, tipo, valor);
+  renglon.onclick = function () {
+    alDarClic(nodo);
+  };
+  contenedor.appendChild(renglon);
+
+  for (let i = 0; i < nodo.hijos.length; i++) {
+    const esElUltimo = i === nodo.hijos.length - 1;
+    if (esElUltimo) {
+      dibujarNodo(contenedor, nodo.hijos[i], ramaHijos + '└─ ', ramaHijos + '   ', alDarClic);
+    } else {
+      dibujarNodo(contenedor, nodo.hijos[i], ramaHijos + '├─ ', ramaHijos + '│  ', alDarClic);
+    }
   }
 }
 

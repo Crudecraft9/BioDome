@@ -2,7 +2,7 @@
 
 > Catálogo basado en la diapositiva 13 de la presentación y justificado con los **autómatas negados** de cada clase ([05 §5.9](05-automatas.md#59-autómatas-negados-de-cada-clase-y-errores)).
 > PDF: [automatas-negados-tokens.pdf](automatas-negados-tokens.pdf).
-> **Estado:** especificado, todavía **no programado**. Hoy el lexer emite `NO_CLASIFICADO` y no reporta errores.
+> **Estado:** especificado y **programado** (2026-12-07). Cada error tiene su prueba en `LexerTest.java` y su fila en [13](13-como-probar.md) §6.2.
 
 ## De dónde sale cada error
 

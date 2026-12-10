@@ -9,15 +9,17 @@
 //
 //  Qué pasa al pulsar "Analizar":
 //    1. Tomar el código del editor
-//    2. Mandarlo al backend           (api.ts  → POST /api/lex)
-//    3. Recibir tokens, errores y símbolos
-//    4. Escribirlos en las tablas     (tablas.ts)
+//    2. Mandarlo al backend           (api.ts  → POST /api/analizar)
+//       Ahí pasa por el léxico (tokens) y luego por el sintáctico (árbol).
+//    3. Recibir tokens, símbolos, árbol y errores de las dos fases
+//    4. Escribirlos en las pestañas   (tablas.ts)
 // ════════════════════════════════════════════════════════════════════
 
 import './style.css';
-import { analizarLexico, obtenerPalabrasReservadas, ResultadoLexico, Token } from './api';
-import { iniciarEditor, irALinea, obtenerCodigo, ponerCodigo } from './editor';
-import { iniciarPestanas, mostrarErrores, mostrarPalabrasReservadas, mostrarSimbolos, mostrarTokens } from './tablas';
+import { analizarCodigo, obtenerPalabrasReservadas, ResultadoAnalisis, Token } from './api';
+import { iniciarEditor, irALinea, obtenerCodigo, ponerCodigo, repintar } from './editor';
+import { ponerPalabrasReservadas } from './resaltado';
+import { iniciarPestanas, mostrarArbol, mostrarErrores, mostrarPalabrasReservadas, mostrarSimbolos, mostrarTokens } from './tablas';
 
 /** Programa que aparece en el editor al abrir el IDE. */
 const CODIGO_DE_EJEMPLO = `dome Tropical01 {
@@ -51,7 +53,7 @@ async function analizar(): Promise<void> {
 
   try {
     // 1 y 2. Mandar el código al backend y esperar su respuesta
-    const resultado = await analizarLexico(obtenerCodigo());
+    const resultado = await analizarCodigo(obtenerCodigo());
     // 3 y 4. Mostrar lo que contestó
     mostrarResultado(resultado);
   } catch (error) {
@@ -60,19 +62,15 @@ async function analizar(): Promise<void> {
   }
 }
 
-function mostrarResultado(resultado: ResultadoLexico): void {
-  // Quitamos el último token (EOF = fin de archivo) porque no aporta nada en la tabla,
-  // y de paso contamos cuántos quedaron sin clasificar.
-  const tokens: Token[] = [];
-  let sinClasificar = 0;
+function mostrarResultado(resultado: ResultadoAnalisis): void {
+  const lexico = resultado.lexico; // fase 1: tokens, errores léxicos, símbolos
+  const sintactico = resultado.sintactico; // fase 2: árbol, errores sintácticos, declaraciones
 
-  for (const token of resultado.tokens) {
-    if (token.tipo === 'EOF') {
-      continue;
-    }
-    tokens.push(token);
-    if (token.categoria === 'NO_CLASIFICADO') {
-      sinClasificar++;
+  // Quitamos el último token (EOF = fin de archivo) porque no aporta nada en la tabla.
+  const tokens: Token[] = [];
+  for (const token of lexico.tokens) {
+    if (token.tipo !== 'EOF') {
+      tokens.push(token);
     }
   }
 
@@ -80,18 +78,19 @@ function mostrarResultado(resultado: ResultadoLexico): void {
   mostrarTokens(tokens, function (token) {
     irALinea(token.linea, token.columna);
   });
-  mostrarSimbolos(resultado.simbolos);
-  mostrarErrores(resultado.errores, function (error) {
+  mostrarSimbolos(lexico.simbolos, sintactico.declaraciones);
+  mostrarArbol(sintactico.arbol, function (nodo) {
+    irALinea(nodo.linea, nodo.columna);
+  });
+  mostrarErrores(lexico.errores, sintactico.errores, function (error) {
     irALinea(error.linea, error.columna);
   });
 
   // Mensaje de resumen arriba
-  let resumen = tokens.length + ' tokens · ' + resultado.errores.length + ' errores';
-  if (sinClasificar > 0) {
-    resumen = resumen + ' · ' + sinClasificar + ' sin clasificar (pendiente de especificar)';
-  }
+  const resumen = tokens.length + ' tokens · ' + lexico.simbolos.length + ' símbolos · '
+    + lexico.errores.length + ' errores léxicos · ' + sintactico.errores.length + ' errores sintácticos';
 
-  if (resultado.errores.length > 0) {
+  if (lexico.errores.length + sintactico.errores.length > 0) {
     mostrarEstado(resumen, 'error');
   } else {
     mostrarEstado(resumen, 'ok');
@@ -108,8 +107,16 @@ async function cargarPalabrasReservadas(): Promise<void> {
   try {
     const palabras = await obtenerPalabrasReservadas();
     mostrarPalabrasReservadas(palabras);
+
+    // Las mismas palabras se usan para pintarlas en el editor
+    const lista: string[] = [];
+    for (const p of palabras) {
+      lista.push(p.palabra);
+    }
+    ponerPalabrasReservadas(lista);
+    repintar();
   } catch (error) {
-    // Si falla, la pestaña simplemente se queda vacía
+    // Si falla, la pestaña se queda vacía y el editor sin color en las reservadas
   }
 }
 

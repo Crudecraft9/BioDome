@@ -25,6 +25,8 @@ Registro de lo que el equipo decide sobre el lenguaje. Agregar una línea **con 
 | 2026-12-04 | **Palabras reservadas sensibles a mayúsculas** (ya no es provisional): `Dome` es `ID`. |
 | 2026-12-04 | **Alfabeto Σ confirmado** como está en [04](04-expresiones-regulares.md). |
 | 2026-12-04 | Con lo anterior: **54 autómatas por lexema** en [11](11-automatas-por-lexema.md) (se agregan `LIT_LUZ`, `LIT_CO2`, `COMENTARIO_BLOQUE`) y AFD unido con numeración q0–q156 en [05](05-automatas.md). |
+| 2026-12-09 | **El proyecto llega hasta el analizador sintáctico.** El semántico y el simulador quedan fuera del alcance. |
+| 2026-12-09 | **Gramática del sintáctico** *(propuesta y programada)* en [14](14-analizador-sintactico.md): LL(1), descenso recursivo; precedencia `not` > `and` > `or`; el `-` se junta con el número en `valor`; `LIT_TIEMPO` no se compara; sin `else if`; ubicación obligatoria; declaraciones antes de `every`. Errores SIN-001 … SIN-006 con recuperación en modo pánico. |
 
 ## Pendiente de decidir
 

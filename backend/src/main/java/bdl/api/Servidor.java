@@ -4,6 +4,8 @@ import bdl.lexer.Lexer;
 import bdl.lexer.PalabrasReservadas;
 import bdl.lexer.ResultadoLexico;
 import bdl.lexer.TipoToken;
+import bdl.parser.Parser;
+import bdl.parser.ResultadoSintactico;
 import io.javalin.Javalin;
 
 import java.util.ArrayList;
@@ -20,7 +22,8 @@ import java.util.List;
  *   Navegador ◄──── { tokens, errores, simbolos } ─────┘
  *
  * Rutas (endpoints):
- *   POST /api/lex         analiza el código y devuelve tokens, errores y símbolos
+ *   POST /api/lex         solo el léxico: tokens, errores y símbolos
+ *   POST /api/analizar    léxico + sintáctico: lo anterior, más el árbol y los errores sintácticos
  *   GET  /api/reservadas  devuelve la lista de palabras reservadas
  *
  * Arrancar:  cd backend  →  mvn compile exec:java
@@ -38,6 +41,12 @@ public final class Servidor {
      */
     record PeticionAnalisis(String codigo) {}
 
+    /**
+     * Respuesta de POST /api/analizar: el resultado de cada fase por separado.
+     *     { "lexico": { tokens, errores, simbolos }, "sintactico": { arbol, errores, declaraciones } }
+     */
+    record ResultadoAnalisis(ResultadoLexico lexico, ResultadoSintactico sintactico) {}
+
     /** Forma de cada elemento que devuelve GET /api/reservadas. */
     record PalabraReservada(String palabra, String token, String descripcion) {}
 
@@ -54,6 +63,20 @@ public final class Servidor {
 
             // 3. Responder: Javalin convierte el objeto Java a JSON
             ctx.json(resultado);
+        });
+
+        // ── POST /api/analizar ──────────────────────────────────────────
+        //    Las fases van en cadena: el lexer hace los tokens y el parser los revisa.
+        app.post("/api/analizar", ctx -> {
+            PeticionAnalisis peticion = ctx.bodyAsClass(PeticionAnalisis.class);
+
+            // Fase 1: análisis léxico (texto → tokens)
+            ResultadoLexico lexico = new Lexer(peticion.codigo()).analizar();
+
+            // Fase 2: análisis sintáctico (tokens → árbol)
+            ResultadoSintactico sintactico = new Parser(lexico.tokens()).analizar();
+
+            ctx.json(new ResultadoAnalisis(lexico, sintactico));
         });
 
         // ── GET /api/reservadas ─────────────────────────────────────────

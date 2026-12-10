@@ -4,13 +4,18 @@
 //
 //  El editor es un <textarea> normal, más:
 //    - números de línea a la izquierda,
+//    - colores para palabras reservadas, números, textos y comentarios
+//      (resaltado.ts),
 //    - la tecla Tab escribe 4 espacios,
 //    - Ctrl + Enter ejecuta el análisis,
 //    - una función para mover el cursor a una línea y columna.
 // ------------------------------------------------------------------
 
+import { colorearCodigo } from './resaltado';
+
 const areaDeTexto = document.getElementById('codigo') as HTMLTextAreaElement;
 const numerosDeLinea = document.getElementById('lineas') as HTMLPreElement;
+const capaDeColores = document.getElementById('resaltado') as HTMLPreElement;
 
 /** Devuelve el código escrito en el editor. */
 export function obtenerCodigo(): string {
@@ -20,7 +25,12 @@ export function obtenerCodigo(): string {
 /** Reemplaza el contenido del editor. */
 export function ponerCodigo(texto: string): void {
   areaDeTexto.value = texto;
-  actualizarNumerosDeLinea();
+  actualizar();
+}
+
+/** Vuelve a pintar los colores (por ejemplo, cuando llegan las palabras reservadas). */
+export function repintar(): void {
+  actualizar();
 }
 
 /**
@@ -28,12 +38,14 @@ export function ponerCodigo(texto: string): void {
  * alPresionarCtrlEnter es la función que se ejecuta con Ctrl + Enter (analizar).
  */
 export function iniciarEditor(alPresionarCtrlEnter: () => void): void {
-  // Al escribir: recalcular los números de línea
-  areaDeTexto.addEventListener('input', actualizarNumerosDeLinea);
+  // Al escribir: recalcular los números de línea y los colores
+  areaDeTexto.addEventListener('input', actualizar);
 
-  // Al desplazar el texto: desplazar los números igual
+  // Al desplazar el texto: desplazar igual los números y la capa de colores
   areaDeTexto.addEventListener('scroll', function () {
     numerosDeLinea.scrollTop = areaDeTexto.scrollTop;
+    capaDeColores.scrollTop = areaDeTexto.scrollTop;
+    capaDeColores.scrollLeft = areaDeTexto.scrollLeft;
   });
 
   // Teclas especiales
@@ -41,7 +53,7 @@ export function iniciarEditor(alPresionarCtrlEnter: () => void): void {
     if (evento.key === 'Tab') {
       evento.preventDefault(); // que no salte a otro botón
       areaDeTexto.setRangeText('    ', areaDeTexto.selectionStart, areaDeTexto.selectionEnd, 'end');
-      actualizarNumerosDeLinea();
+      actualizar();
     }
     if (evento.key === 'Enter' && evento.ctrlKey) {
       alPresionarCtrlEnter();
@@ -63,6 +75,14 @@ export function irALinea(linea: number, columna: number): void {
 
   areaDeTexto.focus();
   areaDeTexto.setSelectionRange(posicion, posicion);
+}
+
+/** Cada vez que cambia el texto: números de línea y colores. */
+function actualizar(): void {
+  actualizarNumerosDeLinea();
+  // innerHTML porque colorearCodigo() devuelve HTML con <span> de colores
+  // (el texto ya viene escapado, así que lo que escriba el usuario no se interpreta como HTML)
+  capaDeColores.innerHTML = colorearCodigo(areaDeTexto.value);
 }
 
 function actualizarNumerosDeLinea(): void {

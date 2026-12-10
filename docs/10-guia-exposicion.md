@@ -1,5 +1,7 @@
 # 10 · Guía para la exposición y el video
 
+> **Nota (2026-12-09):** esta guía se escribió cuando solo existía el léxico. El recorrido completo del código, con el sintáctico y un reparto actualizado en 4 partes, está en [16](16-recorrido-del-codigo.md).
+
 Guion para explicar el proyecto en clase o en video. Está dividido en **4 partes, una por integrante**, de unos 3–4 minutos cada una.
 
 > Antes de empezar: tener abiertos el backend (`mvn compile exec:java`), el frontend (`npm run dev`) y http://localhost:5173 en el navegador. Ver el [README](../README.md#5-ejecutar).
@@ -50,7 +52,7 @@ PR_DOME("dome", "Declara un ecosistema artificial."),
 ```
 
 - *"Un `enum` es una lista cerrada de valores. Cada palabra reservada tiene su nombre de token, cómo se escribe y una descripción."*
-- *"`ID` es para los nombres que pone el usuario, y `NO_CLASIFICADO` es temporal: marca lo que aún no hemos especificado."*
+- *"`ID` es para los nombres que pone el usuario; los números con unidad, ubicaciones y textos son literales, y lo que no pertenece al lenguaje se reporta como error léxico (LEX-001 … LEX-007)."*
 
 ### 2.2 `PalabrasReservadas.java` — buscar si un texto es reservado
 
@@ -127,7 +129,7 @@ while (!seAcabo() && (esLetra(caracterActual()) || esDigito(caracterActual()))) 
 
 ### 3.5 Las pruebas — `LexerTest.java`
 
-- Correr `mvn test` en vivo y mostrar `Tests run: 8, Failures: 0`.
+- Correr `mvn test` en vivo y mostrar `Tests run: 29` (léxico) y `Tests run: 26` (sintáctico), con `Failures: 0`.
 - Leer una prueba, por ejemplo `palabraMasLargaQueReservadaEsIdentificador`.
 
 ---
@@ -185,7 +187,7 @@ const respuesta = await fetch('/api/lex', {
 | ¿Cómo distinguen una palabra reservada de un identificador? | El mismo autómata lee la palabra completa y luego se busca en la tabla de reservadas. |
 | ¿Por qué `sensorAgua` no se parte en `sensor` + `Agua`? | Regla de la coincidencia más larga: se lee la palabra entera antes de clasificarla. |
 | ¿Qué es la tabla de símbolos? | Donde guardamos cada identificador distinto, la línea donde aparece primero y cuántas veces aparece. |
-| ¿Por qué hay tokens `NO_CLASIFICADO`? | Son los caracteres que el equipo aún no ha especificado (números, operadores, etc.). Desaparecerán cuando los definamos. |
+| ¿Qué pasa con un carácter que no es del lenguaje, como `#`? | Se reporta LEX-001 con su línea y columna, se salta ese carácter y el análisis sigue. |
 | ¿Por qué Java y TypeScript? | Java para el compilador (lo vimos en clase); TypeScript para una interfaz web. Se comunican con JSON por HTTP. |
 | ¿Por qué Maven? | Descarga las librerías y compila/prueba con un comando, igual en todas las computadoras. Ver [07](07-arquitectura.md#herramienta-de-construcción-por-qué-maven). |
 | ¿Cómo agregan un token nuevo? | Se documenta en `docs/`, se agrega a `TipoToken`, se programa su autómata en `Lexer` y se prueba en `LexerTest`. |

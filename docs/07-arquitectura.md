@@ -18,10 +18,10 @@ En desarrollo, Vite redirige `/api/*` al puerto 7070 (`frontend/vite.config.ts`)
 
 | Fase | Entrada | Salida | Estado |
 |---|---|---|---|
-| 1. Análisis léxico | Texto fuente | Tokens + tabla de símbolos + errores léxicos | 🟡 en construcción |
-| 2. Análisis sintáctico | Tokens | Árbol sintáctico (AST) + errores sintácticos | ⏳ |
-| 3. Análisis semántico | AST | AST validado (tipos/unidades, declaraciones) | ⏳ |
-| 4. Simulación / ejecución | AST | Estado del domo, alertas, registros | ⏳ |
+| 1. Análisis léxico | Texto fuente | Tokens + tabla de símbolos + errores léxicos | ✅ |
+| 2. Análisis sintáctico | Tokens | Árbol sintáctico + errores sintácticos + declaraciones ([14](14-analizador-sintactico.md)) | ✅ |
+| 3. Análisis semántico | AST | AST validado (tipos/unidades, declaraciones) | — fuera del alcance |
+| 4. Simulación / ejecución | AST | Estado del domo, alertas, registros | — fuera del alcance |
 
 ## Backend (`backend/`)
 
@@ -51,17 +51,18 @@ Una herramienta de construcción descarga las librerías (Javalin, Jackson, JUni
 
 **Cambiar a Gradle** es posible más adelante sin tocar el código fuente: solo se reemplaza `pom.xml` por `build.gradle` (la estructura `src/main/java` y `src/test/java` es la misma en ambos).
 
-Futuras fases irán en paquetes nuevos: `bdl.parser`, `bdl.semantico`, `bdl.simulador`, cada uno con su endpoint (`/api/parse`, ...).
+Cada fase vive en su paquete: `bdl.lexer` y `bdl.parser`. La ruta `POST /api/analizar` (en `Servidor.java`) las corre en cadena: primero el `Lexer`, y sus tokens pasan al `Parser`.
 
 ## Frontend (`frontend/`)
 
 | Archivo | Responsabilidad |
 |---|---|
-| `index.html` | Estructura: editor + pestañas (Tokens, Símbolos, Errores, Palabras reservadas). |
+| `index.html` | Estructura: editor + pestañas (Tokens, Símbolos, Árbol, Errores, Palabras reservadas). |
 | `src/main.ts` | Punto de entrada: junta las piezas y define qué pasa al pulsar *Analizar*. |
 | `src/api.ts` | **Único archivo que habla con el backend.** Interfaces que copian los records de Java + funciones `fetch`. |
 | `src/editor.ts` | El editor: números de línea, Tab, Ctrl+Enter, ir a línea/columna. |
-| `src/tablas.ts` | Dibuja las tablas de resultados y controla las pestañas. |
+| `src/resaltado.ts` | Colores del código mientras se escribe (palabras reservadas, números, textos, ubicaciones, comentarios), con los colores del editor de MatrixCore. Usa dos capas: un `<pre>` pintado debajo y el `<textarea>` con letra transparente encima. |
+| `src/tablas.ts` | Dibuja las tablas de resultados y el árbol sintáctico, y controla las pestañas. |
 | `src/style.css` | Tema oscuro; colores por categoría de token. |
 | `vite.config.ts` | Proxy: reenvía `/api/*` al backend en `:7070`. |
 
