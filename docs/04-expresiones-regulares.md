@@ -87,25 +87,26 @@ Reglas para decidir cuando una entrada encaja en más de un patrón:
 
 1. **Coincidencia más larga:** el lector sigue avanzando mientras pueda formar algo válido.
 2. **Empate:** gana la palabra reservada sobre `ID` (`sensor` → `PR_SENSOR`).
-3. **Retroceso:** si se pasa y ya no encuentra nada válido, regresa al último punto aceptado (`10m` → `10` + `ID m`).
+3. **Nada pegado al número:** cuando termina un número (con o sin unidad), no puede venir pegada una letra, un dígito ni `_`. Si viene, toda la palabra es **LEX-008** (`10m`, `1temp`). Antes del 2026-12-11 aquí había retroceso (`10m` → `10` + `ID m`).
 
-### Casos límite que salen de aplicar estas reglas ✅ confirmados
+### Casos límite ✅ confirmados
 
-Son consecuencias directas de las ER. Se decidió (2026-12-04) **dejarlos así**: el léxico no los marca como error y el **sintáctico** los detecta (por ejemplo, `LIT_TIEMPO 10s` seguido de `ID ensor` no forma ninguna instrucción válida).
+El 2026-12-04 se había decidido que los números con letras pegadas los detectara el sintáctico. **El 2026-12-11 se cambió:** ahora son error léxico **LEX-008** palabra mal formada, porque un nombre no puede empezar con dígito (igual que MatrixCore, Python o C).
 
-| Entrada | Resultado con las ER actuales | Comentario |
+| Entrada | Resultado | Comentario |
 |---|---|---|
-| `10m` | `LIT_ENTERO 10` + `ID m` | Así lo dice la diapositiva 12 |
-| `10sensor` | `LIT_TIEMPO 10s` + `ID ensor` | `10s` es más largo que `10` |
-| `30Celsius` | `LIT_TEMP 30C` + `ID elsius` | Igual |
-| `30c` | `LIT_ENTERO 30` + `ID c` | La unidad solo es `C` mayúscula |
-| `1.5h` | `LIT_REAL 1.5` + `ID h` | `LIT_TIEMPO` solo admite enteros |
+| `1temp`, `1abc` | ❌ LEX-008 | Un nombre no puede empezar con dígito |
+| `10m` | ❌ LEX-008 | Unidad a medias (antes: `10` + `ID m`, diapositiva 12) |
+| `10sensor` | ❌ LEX-008 | `10s` + letras pegadas |
+| `30Celsius` | ❌ LEX-008 | `30C` + letras pegadas |
+| `30c` | ❌ LEX-008 | La unidad solo es `C` mayúscula |
+| `1.5h` | ❌ LEX-008 | `LIT_TIEMPO` solo admite enteros |
 | `40 %` | `LIT_ENTERO 40` + error en `%` | `%` suelto no forma ningún token |
 | `-5` | `OP_ARIT -` + `LIT_ENTERO 5` | No hay literales negativos; el signo lo resuelve el sintáctico |
 | `temp < -5C` | `ID temp` + `OP_REL <` + `OP_ARIT -` + `LIT_TEMP 5C` | El sintáctico ve `-` después de `<` → es **signo** |
 | `temp-5C` | `ID temp` + `OP_ARIT -` + `LIT_TEMP 5C` | Los mismos tokens; aquí el sintáctico ve `-` después de un `ID` → es **resta**. Por eso el léxico no puede decidirlo |
-| `500l` | `LIT_ENTERO 500` + `ID l` | Retrocede: falta la `x` de `lx` |
-| `800.5ppm` | `LIT_REAL 800.5` + `ID ppm` | `LIT_CO2` solo admite enteros |
+| `500l` | ❌ LEX-008 | Falta la `x` de `lx` |
+| `800.5ppm` | ❌ LEX-008 | `LIT_CO2` solo admite enteros |
 | `/* a /* b */ c */` | comentario + `ID c` + `OP_ARIT *` + `OP_ARIT /` | Los comentarios de bloque no se anidan |
 | `a-b` | `ID a` + `OP_ARIT -` + `ID b` | — |
 | `x->5min` | `ID x` + `OP_DIR ->` + `LIT_TIEMPO 5min` | `->` gana sobre `-` |

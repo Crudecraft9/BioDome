@@ -101,7 +101,11 @@ app.post("/api/lex", ctx -> {
     {"tipo":"EOF","categoria":"FIN","lexema":"","linea":1,"columna":24}
   ],
   "errores": [],
-  "simbolos": [{"nombre":"temp","primeraLinea":1,"apariciones":1}]
+  "simbolos": [
+    {"lexema":"sensor","token":"PR_SENSOR","categoria":"PALABRA_RESERVADA","linea":1,"columna":1,"existe":true},
+    {"lexema":"temperature","token":"PR_TEMPERATURE","categoria":"PALABRA_RESERVADA","linea":1,"columna":8,"existe":true},
+    {"lexema":"temp","token":"ID","categoria":"IDENTIFICADOR","linea":1,"columna":20,"existe":true}
+  ]
 }
 ```
 
@@ -114,7 +118,7 @@ El JSON es el idioma común. Los nombres de los campos en Java y en TypeScript *
 | Java (`backend/.../lexer/`) | TypeScript (`frontend/src/api.ts`) |
 |---|---|
 | `record Token(TipoToken tipo, String categoria, String lexema, int linea, int columna)` | `interface Token { tipo: string; categoria: string; lexema: string; linea: number; columna: number }` |
-| `record Simbolo(String nombre, int primeraLinea, int apariciones)` | `interface Simbolo { nombre: string; primeraLinea: number; apariciones: number }` |
+| `record Simbolo(String lexema, String token, String categoria, int linea, int columna, boolean existe)` | `interface Simbolo { lexema: string; token: string; categoria: string; linea: number; columna: number; existe: boolean }` |
 | `record ErrorLexico(String codigo, String mensaje, int linea, int columna)` | `interface ErrorLexico { codigo: string; mensaje: string; linea: number; columna: number }` |
 | `record ResultadoLexico(List<Token> tokens, List<ErrorLexico> errores, List<Simbolo> simbolos)` | `interface ResultadoLexico { tokens: Token[]; errores: ErrorLexico[]; simbolos: Simbolo[] }` |
 

@@ -79,10 +79,11 @@ Cuando una entrada puede leerse de varias formas. Criterio general: **coincidenc
 | `//` | `OP_ARIT` `OP_ARIT` / comentario | Coincidencia más larga: comentario |
 | `/*` | `OP_ARIT` `OP_ARIT` / comentario de bloque | Coincidencia más larga: comentario de bloque |
 | `500lx` | `LIT_ENTERO` + `ID` / `LIT_LUZ` | Coincidencia más larga: `LIT_LUZ` |
-| `800p` | `LIT_CO2` incompleto | Retrocede: `LIT_ENTERO 800` + `ID p` |
+| `800p` | `LIT_CO2` incompleto | ❌ **LEX-008** palabra mal formada (la `p` queda pegada al número) |
 | `temp < -5C` | ¿`-5C` es un solo literal? | No: `OP_ARIT -` + `LIT_TEMP 5C`. El sintáctico lo trata como signo |
 | `->` | `OP_ARIT` + `OP_REL` / `OP_DIR` | Coincidencia más larga: `OP_DIR` |
-| `10m` | `LIT_TIEMPO` incompleto | Retrocede: `LIT_ENTERO 10` + `ID m` |
+| `10m` | `LIT_TIEMPO` incompleto | ❌ **LEX-008** palabra mal formada (la `m` queda pegada al número) |
+| `1temp` | ¿número + `ID`? | ❌ **LEX-008**: un nombre no puede empezar con dígito |
 
 ## Ejemplos de tokenización
 

@@ -32,17 +32,17 @@ Proyecto de la materia **Lenguajes y Autómatas I**. Este repositorio contiene e
 | Componente | Estado |
 |---|---|
 | Palabras reservadas (23) | ✅ definidas e implementadas |
-| Identificadores + tabla de símbolos | ✅ |
+| Identificadores + tabla de símbolos (todo lo que lee el léxico, también errores) | ✅ |
 | Línea / columna de cada token | ✅ |
 | Literales (números, unidades, ubicaciones, texto) | ✅ |
 | Operadores y delimitadores | ✅ |
 | Comentarios (`//` y `/* */`) | ✅ |
 | Expresiones regulares y autómatas formales | ✅ en [`docs/`](docs/README.md) (54 autómatas por lexema + AFD unido) |
-| Catálogo de errores léxicos (LEX-001 … LEX-007) | ✅ |
+| Catálogo de errores léxicos (LEX-001 … LEX-008) | ✅ |
 | Analizador sintáctico (gramática, árbol, errores SIN-001 … SIN-006) | ✅ |
 | Análisis semántico, simulador | — fuera del alcance del proyecto |
 
-El compilador llega **hasta el analizador sintáctico**: léxico ([`docs/03`](docs/03-tabla-de-tokens.md)–[`06`](docs/06-errores-lexicos.md)) y sintáctico ([`docs/14`](docs/14-analizador-sintactico.md)) están completos. **Cómo probarlo** (pruebas automáticas, IDE y API, con programas de prueba listos): [`docs/13-como-probar.md`](docs/13-como-probar.md). **Ejemplos para mostrar el proyecto:** [`docs/15-ejemplos-para-la-demo.md`](docs/15-ejemplos-para-la-demo.md). **Qué hace cada archivo y carpeta:** [`docs/16-recorrido-del-codigo.md`](docs/16-recorrido-del-codigo.md).
+El compilador llega **hasta el analizador sintáctico**: léxico ([`docs/03`](docs/03-tabla-de-tokens.md)–[`06`](docs/06-errores-lexicos.md)) y sintáctico ([`docs/14`](docs/14-analizador-sintactico.md)) están completos. **Cómo probarlo** (pruebas automáticas, IDE y API, con programas de prueba listos): [`docs/13-como-probar.md`](docs/13-como-probar.md). **Ejemplos para mostrar el proyecto:** [`docs/15-ejemplos-para-la-demo.md`](docs/15-ejemplos-para-la-demo.md). **Qué hace cada archivo y carpeta:** [`docs/16-recorrido-del-codigo.md`](docs/16-recorrido-del-codigo.md). **Preguntas de la exposición (dónde está cada cosa):** [`docs/17-preguntas-donde-esta-cada-cosa.md`](docs/17-preguntas-donde-esta-cada-cosa.md).
 
 ---
 
@@ -224,11 +224,11 @@ mvn test
 
 ```
 [INFO] Tests run: 29, Failures: 0, Errors: 0, Skipped: 0   ← LexerTest
-[INFO] Tests run: 26, Failures: 0, Errors: 0, Skipped: 0   ← ParserTest
+[INFO] Tests run: 30, Failures: 0, Errors: 0, Skipped: 0   ← ParserTest
 [INFO] BUILD SUCCESS
 ```
 
-Las 29 pruebas de `LexerTest.java` cubren cada autómata y cada error LEX-001 … LEX-007. Las 26 de `ParserTest.java` cubren cada regla de la gramática y cada error SIN-001 … SIN-006. Qué comprueba cada una y cómo leer una falla: [`docs/13-como-probar.md`](docs/13-como-probar.md) §2 y §6.
+Las 31 pruebas de `LexerTest.java` cubren cada autómata y cada error LEX-001 … LEX-008. Las 29 de `ParserTest.java` cubren cada regla de la gramática, el árbol de derivación y cada error SIN-001 … SIN-006. Qué comprueba cada una y cómo leer una falla: [`docs/13-como-probar.md`](docs/13-como-probar.md) §2 y §6.
 
 ### ✅ Paso 2 — API del backend
 
@@ -255,7 +255,11 @@ curl -s -X POST http://localhost:7070/api/lex -H "Content-Type: application/json
     {"tipo":"EOF","categoria":"FIN","lexema":"","linea":1,"columna":24}
   ],
   "errores": [],
-  "simbolos": [{"nombre":"temp","token":"ID","primeraLinea":1,"lineas":[1],"apariciones":1}]
+  "simbolos": [
+    {"lexema":"sensor","token":"PR_SENSOR","categoria":"PALABRA_RESERVADA","linea":1,"columna":1,"existe":true},
+    {"lexema":"temperature","token":"PR_TEMPERATURE","categoria":"PALABRA_RESERVADA","linea":1,"columna":8,"existe":true},
+    {"lexema":"temp","token":"ID","categoria":"IDENTIFICADOR","linea":1,"columna":20,"existe":true}
+  ]
 }
 ```
 
@@ -267,8 +271,8 @@ Con backend y frontend corriendo, abre http://localhost:5173 y comprueba:
 
 - [ ] Se carga el editor con un programa de ejemplo y aparece arriba un mensaje verde: `49 tokens · 4 símbolos · 0 errores léxicos`.
 - [ ] En la pestaña **Tokens**: `dome` aparece como `PR_DOME` (azul), `Tropical01` como `ID` (verde), `@A1` como `LIT_UBICACION` (ámbar), `>=` como `OP_REL` (morado) y `{` como `LLAVE_A` (gris).
-- [ ] La pestaña **Símbolos** lista los identificadores (`Tropical01`, `temp`, `humedad`, `ventilador`) con su token, sus líneas y número de apariciones.
-- [ ] Pega el programa con errores de [`docs/13-como-probar.md`](docs/13-como-probar.md) §5.2: la pestaña **Errores** muestra LEX-001 … LEX-007 con su línea y columna.
+- [ ] La pestaña **Símbolos** lista todo lo que leyó el léxico, cada token en su fila con línea y columna; los lexemas con error salen con *Existe símbolo = No*.
+- [ ] Pega el programa con errores de [`docs/13-como-probar.md`](docs/13-como-probar.md) §5.2: la pestaña **Errores** muestra LEX-001 … LEX-008 con su línea y columna.
 - [ ] La pestaña **Palabras reservadas** muestra las 23 con su descripción.
 - [ ] Al hacer clic en una fila de tokens, el cursor del editor salta a esa posición.
 - [ ] Escribe `sensorAgua` en el editor y pulsa **Analizar** (o `Ctrl + Enter`): debe salir como `ID`.
@@ -305,7 +309,7 @@ Analiza léxicamente un programa BDL.
 |---|---|
 | `Token` | `tipo` (p. ej. `PR_IF`, `ID`), `categoria` (`PALABRA_RESERVADA`, `IDENTIFICADOR`, `LITERAL`, `OPERADOR`, `DELIMITADOR`, `FIN`), `lexema`, `linea`, `columna` |
 | `ErrorLexico` | `codigo` (`LEX-001` … `LEX-007`), `mensaje`, `linea`, `columna` |
-| `Simbolo` | `nombre`, `token`, `primeraLinea`, `lineas`, `apariciones` |
+| `Simbolo` | `lexema`, `token`, `categoria`, `linea`, `columna`, `existe` |
 
 La lista de tokens siempre termina con un token `EOF`.
 
@@ -314,7 +318,7 @@ La lista de tokens siempre termina con un token `EOF`.
 Análisis léxico **y** sintáctico. Es la que usa el IDE.
 
 - **Body:** `{ "codigo": "<texto del programa>" }`
-- **Respuesta:** `{ lexico: <lo mismo que /api/lex>, sintactico: { arbol: Nodo, errores: ErrorSintactico[], declaraciones: Declaracion[] } }`
+- **Respuesta:** `{ lexico: <lo mismo que /api/lex>, sintactico: { arbol: Nodo, derivacion: Nodo | null, errores: ErrorSintactico[], declaraciones: Declaracion[] } }`
 
 | Objeto | Campos |
 |---|---|

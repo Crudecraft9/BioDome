@@ -7,15 +7,16 @@
 
 Todo lo especificado en [03](03-tabla-de-tokens.md)–[06](06-errores-lexicos.md) y [12](12-tabla-de-simbolos.md):
 
-- 23 palabras reservadas e identificadores, con su tabla de símbolos.
+- 23 palabras reservadas e identificadores.
+- Tabla de símbolos con **todo** lo que lee el léxico: cada token en una fila y los lexemas con error (`Existe = No`).
 - 9 literales: entero, real, temperatura, humedad, tiempo, luz, CO₂, ubicación y texto.
 - Operadores, delimitadores y comentarios `//` y `/* */`.
-- Los 7 errores léxicos, LEX-001 … LEX-007.
+- Los 8 errores léxicos, LEX-001 … LEX-008.
 
 Y todo lo de [14](14-analizador-sintactico.md) (analizador sintáctico):
 
 - La gramática completa: dome, declaraciones, `every`, las 5 instrucciones y las condiciones con `and`, `or`, `not` y paréntesis.
-- El árbol sintáctico (pestaña **Árbol** del IDE).
+- El árbol sintáctico (pestaña **Árbol** del IDE) y el árbol de derivación (pestaña **Derivación**).
 - Categoría, tipo y ubicación de cada declaración en la tabla de símbolos.
 - Los 6 errores sintácticos, SIN-001 … SIN-006, con recuperación en modo pánico.
 
@@ -23,7 +24,7 @@ Hay **3 formas de probarlo**. Las 3 usan el mismo `Lexer.java` y `Parser.java`.
 
 | Forma | Para qué | Cuándo usarla |
 |---|---|---|
-| **A. Pruebas automáticas** (`mvn test`) | Revisa en segundos los ejemplos de los docs 04, 05, 06 y 14 (55 pruebas: 29 del léxico y 26 del sintáctico) | Siempre, después de cambiar cualquier cosa del backend |
+| **A. Pruebas automáticas** (`mvn test`) | Revisa en segundos los ejemplos de los docs 04, 05, 06 y 14 (59 pruebas: 29 del léxico y 30 del sintáctico) | Siempre, después de cambiar cualquier cosa del backend |
 | **B. En el IDE** (navegador) | Ver tokens, símbolos, árbol y errores con colores | Para la demo y para probar a mano un caso nuevo |
 | **C. Directo a la API** | Ver el JSON que manda el backend | Si el IDE muestra algo raro y hay que saber si el problema es del backend o del frontend |
 
@@ -53,7 +54,7 @@ mvn -f backend/pom.xml test
 
 | Ves | Significa |
 |---|---|
-| `Tests run: 29` (LexerTest) y `Tests run: 26` (ParserTest), `Failures: 0, Errors: 0` y `BUILD SUCCESS` | ✅ Todo coincide con los autómatas y la gramática |
+| `Tests run: 29` (LexerTest) y `Tests run: 30` (ParserTest), `Failures: 0, Errors: 0` y `BUILD SUCCESS` | ✅ Todo coincide con los autómatas y la gramática |
 | `Failures: 1` y `expected: <[LEX-005]> but was: <[]>` | ❌ Ese caso esperaba el error LEX-005 y el lexer no lo dio. El nombre del método dice qué parte revisar |
 | `COMPILATION ERROR` | El código Java no compila: hay un error de escritura antes de llegar a las pruebas |
 
@@ -90,7 +91,7 @@ Abrir **http://localhost:5173**. Al abrir ya analiza un programa de ejemplo. Par
 | Pestaña | Qué muestra | Qué revisar |
 |---|---|---|
 | **Tokens** | Cada lexema con su token, categoría, línea y columna | Que cada lexema tenga el token esperado. Al dar clic en una fila, el cursor va a esa posición |
-| **Símbolos** | Cada identificador distinto: token, categoría, tipo, ubicación, primera línea, todas las líneas, apariciones | Que no se repitan nombres, que las palabras reservadas **no** aparezcan y que cada sensor/actuador tenga su tipo y ubicación |
+| **Símbolos** | Cada lexema leído, en orden: token, categoría, línea, columna, existe símbolo, declarado como, tipo, ubicación | Que salga cada token (también repetidos), que los errores salgan con *Existe = No* en rojo, que no aparezcan comentarios ni `EOF` y que cada sensor/actuador tenga su tipo y ubicación |
 | **Árbol** | El árbol sintáctico, un renglón por nodo | Que la forma coincida con el programa (qué está dentro de qué). Al dar clic en un nodo, va a su línea |
 | **Errores** | Código, mensaje, línea y columna de las **dos** fases. `LEX-…` en ámbar, `SIN-…` en rojo | Que salga el código correcto en la posición correcta. Al dar clic, va a esa línea |
 | **Palabras reservadas** | Las 23 palabras | Que estén las 23 |
@@ -149,9 +150,9 @@ dome Tropical01 {
 }
 ```
 
-Qué revisar: `30C` sale como `LIT_TEMP`, `500lx` como `LIT_LUZ`, `400ppm` como `LIT_CO2`, `10min` y `5min` como `LIT_TIEMPO`. Los dos comentarios **no** aparecen en Tokens. El texto con `\"` y `\n` es un solo `LIT_TEXTO`. En **Árbol**: un `dome` con 4 declaraciones y un `every` con dos `if`. En **Símbolos**: `temp`, `luminosidad` y `dioxido` son sensores y `ventilador` es actuador.
+Qué revisar: `30C` sale como `LIT_TEMP`, `500lx` como `LIT_LUZ`, `400ppm` como `LIT_CO2`, `10min` y `5min` como `LIT_TIEMPO`. Los dos comentarios **no** aparecen en Tokens. El texto con `\"` y `\n` es un solo `LIT_TEXTO`. En **Árbol**: un `dome` con 4 declaraciones y un `every` con dos `if`. En **Símbolos**: `temp`, `luminosidad` y `dioxido` son sensores y `ventilador` es actuador (columna *Declarado como*); `30C`, `500lx`, `;`, `{`… también salen, cada vez que aparecen.
 
-### 5.2 Un error léxico de cada tipo (debe dar **7 errores léxicos + 1 sintáctico**)
+### 5.2 Un error léxico de cada tipo (debe dar **8 errores léxicos + 1 sintáctico**)
 
 Es el ejemplo de [06](06-errores-lexicos.md#ejemplo-completo):
 
@@ -162,6 +163,7 @@ if (temp > 25. and humedad ! 40%) {
 }
 x = 5 # comentario
 log "a\x b";
+y = 1temp;
 /* falta cerrar
 ```
 
@@ -175,7 +177,8 @@ Resultado esperado en la pestaña **Errores**:
 | LEX-002 | 3 | 11 | cadena sin cierre |
 | LEX-001 | 5 | 7 | carácter no reconocido '#' |
 | LEX-006 | 6 | 7 | escape inválido '\x' |
-| LEX-007 | 7 | 1 | comentario sin cierre |
+| LEX-008 | 7 | 5 | palabra mal formada '1temp' (un nombre no puede empezar con dígito) |
+| LEX-007 | 8 | 1 | comentario sin cierre |
 | SIN-001 | 1 | 1 | Se esperaba 'dome' al inicio del programa y llegó 'sensor' |
 
 El `SIN-001` sale porque este programa no está dentro de un `dome`. Es normal: el parser se detiene ahí porque no encuentra la `{` del dome.
@@ -210,7 +213,7 @@ Resultado esperado en la pestaña **Errores** (verificado con la API):
 
 Fíjate en dos cosas:
 - El primer error está en la **línea 3** aunque el `;` falta en la 2: el parser se da cuenta cuando llega el `sensor` de la línea 3.
-- Aunque hay 7 errores, el parser revisó todo el programa (modo pánico, doc 14 §6). En **Símbolos**, `temp` y `riego` sí tienen su categoría.
+- Aunque hay 7 errores, el parser revisó todo el programa (modo pánico, doc 14 §6). En **Símbolos**, `temp` y `riego` sí tienen su *Declarado como*.
 ---
 
 ## 6. Cada autómata y cada error: cómo funciona, cómo probarlo y para qué sirve
@@ -221,9 +224,9 @@ Cada autómata es **un método** de [`Lexer.java`](../backend/src/main/java/bdl/
 
 | Autómata | Método | Para qué sirve | Cómo funciona | Pruébalo con | Debe salir | Prueba automática |
 |---|---|---|---|---|---|---|
-| Palabras · `L (L\|D)*` | `leerPalabra()` | Reservadas (`dome`, `if`…) y nombres del usuario | Lee letras, dígitos y `_`. Al final busca en la tabla de reservadas: si está, es `PR_*`; si no, es `ID` y entra a la tabla de símbolos | `sensor temp sensorAgua Dome` | `PR_SENSOR`, `ID`, `ID`, `ID` | `reconoceTodasLasPalabrasReservadas`, `identificadores`, `distingueMayusculas` |
+| Palabras · `L (L\|D)*` | `leerPalabra()` | Reservadas (`dome`, `if`…) y nombres del usuario | Lee letras, dígitos y `_`. Al final busca en la tabla de reservadas: si está, es `PR_*`; si no, es `ID` | `sensor temp sensorAgua Dome` | `PR_SENSOR`, `ID`, `ID`, `ID` | `reconoceTodasLasPalabrasReservadas`, `identificadores`, `distingueMayusculas` |
 | Números y unidades | `leerNumero()` | Valores con unidad para comparar con los sensores | Lee la parte entera; si hay `.` y dígitos, los decimales; después **mira** qué letra sigue para elegir la unidad | `25 25.5 30C 80.5% 10min 500lx 800ppm` | `LIT_ENTERO`, `LIT_REAL`, `LIT_TEMP`, `LIT_HUMEDAD`, `LIT_TIEMPO`, `LIT_LUZ`, `LIT_CO2` | `literalesNumericosConUnidad` |
-| ↳ retroceso | `leerNumero()` | Que una unidad a medias no rompa el número | Usa `mirar()` antes de avanzar: si después de `m` no viene `s` ni `in`, no la toma | `10m 500l 800p` | `10` + `ID m`, `500` + `ID l`, `800` + `ID p`, sin errores | `retrocesoCuandoLaUnidadQuedaAMedias` |
+| ↳ nada pegado | `leerNumero()` | Que después del número no venga una letra o dígito pegado | Lee el número con `leerNumeroYUnidad()` y luego revisa el siguiente carácter: si es letra, dígito o `_`, es LEX-008 | `10 m` · `10m` | `10` + `ID m` sin error · LEX-008 | `numeroSeguidoDeEspacioOSimboloNoEsError`, `unidadAMediasOLetraPegadaEsLex008` |
 | Ubicación · `@ M+ D+` | `leerUbicacion()` | Dónde está conectado un sensor o actuador | Lee `@`, luego mayúsculas, luego dígitos | `@A1 @AA10` | `LIT_UBICACION` ×2 | `ubicaciones` |
 | Texto | `leerTexto()` | Mensajes de `alert` y `log` | Lee hasta la `"` de cierre. Una `\` inicia un escape: solo valen `\"`, `\\`, `\n` y `\t` | `"Alerta" "dijo \"hola\""` | `LIT_TEXTO` ×2 | `textos` |
 | Operadores | `leerOperador()` | Comparar (`>=`), asignar (`=`), duración (`->`), aritmética | Lee el primer símbolo y **mira** si el siguiente forma uno de dos caracteres | `< >= == != = -> + - * /` | `OP_REL` ×4, `OP_ASIG`, `OP_DIR`, `OP_ARIT` ×4 | `operadores`, `coincidenciaMasLargaEnOperadores` |
@@ -243,6 +246,7 @@ Todos se reportan con `reportarError(código, mensaje, línea, columna)`. **El l
 | **LEX-005** literal real incompleto | `leerNumero()`: punto sin decimales | Evitar números a medias como `25.` | `25.C` | 1 error en `25.`; luego `ID C` | Se descarta `25.` | `lex005LiteralRealIncompleto` |
 | **LEX-006** escape inválido | `leerTexto()`: después de `\` viene algo que no es `" \ n t` | Solo permitir los 4 escapes acordados | `"a\x"` | 1 error en `\x`; el texto **sí** sale como `LIT_TEXTO` | Se ignora el escape y se sigue dentro del texto | `lex006EscapeInvalido` |
 | **LEX-007** comentario sin cierre | `saltarComentarioDeBloque()`: se acaba el archivo antes de `*/` | Avisar que medio programa quedó comentado | `x /* nota` | 1 error en el `/*`; token `x` | Se descarta hasta el fin del archivo | `lex007ComentarioSinCierre` |
+| **LEX-008** palabra mal formada | `leerNumero()` (estado q157): después del número viene pegada una letra, dígito o `_` | Un nombre no puede empezar con dígito (`1temp`), y una unidad mal escrita (`10m`, `30c`) no debe pasar como número + nombre | `sensor temperature 1temp @A1;` | 1 error en `1temp` (col 20); tokens `sensor`, `temperature`, `@A1`, `;` | Se descarta toda la palabra (`1temp`) | `lex008PalabraMalFormada`, `unidadAMediasOLetraPegadaEsLex008` |
 
 ### 6.3 Lo que **no** debe dar error
 
@@ -250,9 +254,8 @@ Si alguno de estos da error, hay un problema (ver [06](06-errores-lexicos.md#lo-
 
 | Entrada | Debe salir |
 |---|---|
-| `10sensor` | `LIT_TIEMPO 10s` + `ID ensor` |
-| `30c` | `LIT_ENTERO 30` + `ID c` |
-| `1.5h` | `LIT_REAL 1.5` + `ID h` |
+| `10 m` (con espacio) | `LIT_ENTERO 10` + `ID m` |
+| `30C;` | `LIT_TEMP 30C` + `PUNTO_COMA` |
 | `temp < -5C` | `ID`, `OP_REL`, `OP_ARIT -`, `LIT_TEMP 5C` |
 | `/* a /* b */ c */` | `ID c`, `OP_ARIT *`, `OP_ARIT /` (no se anidan) |
 
@@ -276,6 +279,7 @@ Cada regla es **un método** de [`Parser.java`](../backend/src/main/java/bdl/par
 | `factor` | `factor()` | `not`, paréntesis y `true`/`false` | Decide por el token actual | `not (luz >= 500lx)` | `not` → `comparación >=` | `notSeAplicaAlFactor`, `parentesisCambianElOrden`, `booleanos` |
 | `comparacion` | `comparacion()` | Comparar un sensor con un valor | `valor`, `OP_REL`, `valor` | `temp > 30C` | `comparación >` → `ID temp`, `LIT_TEMP 30C` | `todosLosNumerosSePuedenComparar` |
 | `valor` | `valor()` | Nombres, números y el signo negativo | `ID`, o `-` opcional + número; junta `-` y el número | `temp < -5C` | `LIT_TEMP -5C` | `signoNegativo` |
+| **Árbol de derivación** | `abrir()`, `cerrar()`, `avanzar()` | Mostrar qué regla se usó en cada parte y demostrar que la gramática genera el programa | Pila de reglas abiertas: cada método abre su regla, cada token aceptado se cuelga como hoja, y al terminar se cierra | `dome D { sensor temperature temp @A1; }` | En la pestaña **Derivación**: `programa` → `PR_DOME dome`, `ID D`, `LLAVE_A {`, `declaracion` (→ `PR_SENSOR sensor`, `tipoSensor`, `ID temp`, `LIT_UBICACION @A1`, `PUNTO_COMA ;`), `LLAVE_C }`, `EOF`. Con un error (quitar el `;`) sale el aviso "Hay errores sintácticos…" | `derivacionDeUnaDeclaracion`, `derivacionDeUnaComparacionConNegativo`, `lasHojasDelArbolDeDerivacionSonTodosLosTokens`, `conErroresNoHayArbolDeDerivacion` |
 
 ### 6.5 Errores sintácticos
 
@@ -329,5 +333,9 @@ El orden importa: **primero el papel, luego el código, al final la prueba**.
 | Fecha | Cambio |
 |---|---|
 | 2026-12-07 | Se programaron todos los autómatas (literales, operadores, delimitadores, comentarios) y los errores LEX-001 … LEX-007. La tabla de símbolos ya tiene `token` y `lineas`. Se quitó `NO_CLASIFICADO`. 29 pruebas automáticas, todas pasan. Probado en el IDE con los programas de la sección 5. |
+| 2026-12-11 | La **tabla de símbolos** ahora guarda todo, igual que MatrixCore: cada token en una fila y los lexemas con error (`Existe = No`). Columnas `lexema`, `token`, `categoria`, `linea`, `columna`, `existe`. Pruebas `todosLosTokensEntranALaTablaDeSimbolos` y `losErroresTambienEntranALaTablaDeSimbolos` (sustituyen a `reservadasNoEntranALaTablaDeSimbolos`). 60 pruebas, todas pasan. |
+| 2026-12-11 | Nuevo error **LEX-008** palabra mal formada (estado q157): `1temp`, `10m`, `30c`, `1.5h` ya son error léxico (antes número + `ID`, lo detectaba el sintáctico). Pruebas `lex008PalabraMalFormada`, `unidadAMediasOLetraPegadaEsLex008`, `numeroSeguidoDeEspacioOSimboloNoEsError`; se quitaron `retrocesoCuandoLaUnidadQuedaAMedias`, `casosLimiteConfirmados` y `casosLimiteDelLexicoLosDetectaElParser`. 60 pruebas, todas pasan. |
+| 2026-12-11 | Prueba en el IDE: escribir `x # y` → en **Símbolos** salen 3 filas; `#` con token `ERROR` y *Existe símbolo* = **No** en rojo. |
 | 2026-12-09 | Se programó el **analizador sintáctico** (doc 14): gramática LL(1) por descenso recursivo, árbol sintáctico, errores SIN-001 … SIN-006 con modo pánico, y categoría/tipo/ubicación en la tabla de símbolos. Nueva ruta `POST /api/analizar` y pestaña **Árbol** en el IDE. 26 pruebas nuevas (55 en total), todas pasan. Probado en el IDE y con la API con los programas 5.1, 5.2 y 5.3. |
+| 2026-12-10 | Se agregó el **árbol de derivación** (doc 14 §4): el parser lo arma con una pila de reglas mientras revisa, la API lo manda como `derivacion` (`null` si hay errores sintácticos) y el IDE lo dibuja en la nueva pestaña **Derivación**. 4 pruebas nuevas (59 en total), todas pasan. Probado en el IDE con el ejemplo y quitando un `;`. |
 | 2026-12-09 | El editor pinta el código mientras se escribe (`frontend/src/resaltado.ts`), con los colores del editor de MatrixCore. Probado en el IDE: escapes, `<` y `>` dentro de textos, comentarios y desplazamiento horizontal. |

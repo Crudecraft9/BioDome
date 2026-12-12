@@ -52,7 +52,7 @@ PR_DOME("dome", "Declara un ecosistema artificial."),
 ```
 
 - *"Un `enum` es una lista cerrada de valores. Cada palabra reservada tiene su nombre de token, cómo se escribe y una descripción."*
-- *"`ID` es para los nombres que pone el usuario; los números con unidad, ubicaciones y textos son literales, y lo que no pertenece al lenguaje se reporta como error léxico (LEX-001 … LEX-007)."*
+- *"`ID` es para los nombres que pone el usuario; los números con unidad, ubicaciones y textos son literales, y lo que no pertenece al lenguaje se reporta como error léxico (LEX-001 … LEX-008)."*
 
 ### 2.2 `PalabrasReservadas.java` — buscar si un texto es reservado
 
@@ -124,7 +124,7 @@ while (!seAcabo() && (esLetra(caracterActual()) || esDigito(caracterActual()))) 
 ```
 
 - *"La primera letra nos lleva de q0 a q1. Mientras sigan letras o dígitos nos quedamos en q1. q1 es de aceptación."*
-- *"Al terminar buscamos el texto en la tabla de reservadas: si está, es palabra reservada; si no, es identificador y lo anotamos en la tabla de símbolos."*
+- *"Al terminar buscamos el texto en la tabla de reservadas: si está, es palabra reservada; si no, es identificador. Cada token que aceptamos, sea cual sea, lo anotamos en la tabla de símbolos."*
 - *"Por eso `sensorAgua` es un identificador: el autómata lee la palabra completa antes de buscarla (coincidencia más larga)."*
 
 ### 3.5 Las pruebas — `LexerTest.java`
@@ -186,7 +186,7 @@ const respuesta = await fetch('/api/lex', {
 | ¿Qué diferencia hay entre token y lexema? | El lexema es el texto (`humedadSuelo`); el token es su clasificación (`ID`). |
 | ¿Cómo distinguen una palabra reservada de un identificador? | El mismo autómata lee la palabra completa y luego se busca en la tabla de reservadas. |
 | ¿Por qué `sensorAgua` no se parte en `sensor` + `Agua`? | Regla de la coincidencia más larga: se lee la palabra entera antes de clasificarla. |
-| ¿Qué es la tabla de símbolos? | Donde guardamos cada identificador distinto, la línea donde aparece primero y cuántas veces aparece. |
+| ¿Qué es la tabla de símbolos? | El registro de todo lo que leyó el léxico, en orden: cada token en una fila (reservadas, identificadores, literales, operadores y delimitadores) con su línea y columna, y también los lexemas con error, marcados con *Existe símbolo = No*. El sintáctico le agrega qué es cada identificador (sensor, actuador…). |
 | ¿Qué pasa con un carácter que no es del lenguaje, como `#`? | Se reporta LEX-001 con su línea y columna, se salta ese carácter y el análisis sigue. |
 | ¿Por qué Java y TypeScript? | Java para el compilador (lo vimos en clase); TypeScript para una interfaz web. Se comunican con JSON por HTTP. |
 | ¿Por qué Maven? | Descarga las librerías y compila/prueba con un comando, igual en todas las computadoras. Ver [07](07-arquitectura.md#herramienta-de-construcción-por-qué-maven). |
@@ -207,7 +207,7 @@ Por si preguntan qué significa algo del código:
 | `record` | `Token`, `Simbolo`, `ErrorLexico`, `ResultadoLexico` | Clase que solo guarda datos; Java crea solo el constructor y los métodos para leerlos. |
 | `static` | `PalabrasReservadas.buscar()` | Método que se usa sin crear un objeto: `PalabrasReservadas.buscar("dome")`. |
 | `List` / `ArrayList` | `Lexer` | Lista que crece al agregar elementos. |
-| `Map` / `LinkedHashMap` | tabla de símbolos | Diccionario clave → valor que recuerda el orden en que se agregó. |
+| `List` / `ArrayList` | tabla de símbolos | Lista que guarda los elementos en el orden en que se agregaron. |
 | `null` | `buscar()` | "No hay nada": la palabra no es reservada. |
 | `ctx -> { ... }` | `Servidor` | Función que Javalin ejecuta cada vez que llega una petición. |
 | `@Test` | `LexerTest` | Marca un método como prueba automática para JUnit. |

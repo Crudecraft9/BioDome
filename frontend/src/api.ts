@@ -36,11 +36,12 @@ export interface ErrorLexico {
 
 /** Igual que bdl.lexer.Simbolo */
 export interface Simbolo {
-  nombre: string;
-  token: string; // siempre "ID" en el léxico
-  primeraLinea: number;
-  lineas: number[]; // todas las líneas donde aparece
-  apariciones: number;
+  lexema: string; // el texto tal cual: "temp", "sensor", "30C", ";", "#"
+  token: string; // "ID", "PR_SENSOR", "LIT_TEMP", ... o "ERROR"
+  categoria: string; // "PALABRA_RESERVADA", "IDENTIFICADOR", "LITERAL", "OPERADOR", "DELIMITADOR" o "ERROR"
+  linea: number;
+  columna: number;
+  existe: boolean; // false si ese lexema dio error léxico
 }
 
 /** Igual que bdl.lexer.ResultadoLexico — la respuesta de POST /api/lex */
@@ -78,7 +79,8 @@ export interface Declaracion {
 
 /** Igual que bdl.parser.ResultadoSintactico */
 export interface ResultadoSintactico {
-  arbol: Nodo;
+  arbol: Nodo; // el AST
+  derivacion: Nodo | null; // el árbol de derivación (null si hubo errores sintácticos)
   errores: ErrorSintactico[];
   declaraciones: Declaracion[];
 }

@@ -1,9 +1,7 @@
 package bdl.lexer;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * ANALIZADOR LÉXICO de BioDome (BDL).
@@ -12,7 +10,7 @@ import java.util.Map;
  *
  *     new Lexer("sensor temp @A1;").analizar()
  *         → tokens:   PR_SENSOR("sensor"), ID("temp"), LIT_UBICACION("@A1"), PUNTO_COMA(";"), EOF
- *         → símbolos: temp
+ *         → símbolos: sensor, temp, @A1, ;   (una fila por cada token leído)
  *         → errores:  (ninguno)
  *
  * CÓMO TRABAJA
@@ -52,8 +50,8 @@ public final class Lexer {
 
     private final List<Token> tokens = new ArrayList<>();
     private final List<ErrorLexico> errores = new ArrayList<>();
-    /** nombre del identificador → su fila en la tabla de símbolos (en orden de aparición). */
-    private final Map<String, Simbolo> tablaDeSimbolos = new LinkedHashMap<>();
+    /** Tabla de símbolos: una fila por cada lexema que se leyó, en orden (también los que tienen error). */
+    private final List<Simbolo> tablaDeSimbolos = new ArrayList<>();
 
     public Lexer(String codigo) {
         // Si llega null (petición vacía), se trata como texto vacío.
@@ -71,19 +69,33 @@ public final class Lexer {
             if (seAcabo()) {
                 break;
             }
+            // Se guarda dónde empieza el lexema, para la tabla de símbolos.
+            int inicio = posicion;
+            int lin = linea;
+            int col = columna;
+            int erroresAntes = errores.size();
+
             Token token = siguienteToken();
-            // Si hubo un error léxico, siguienteToken() devuelve null:
-            // el error ya quedó anotado y simplemente seguimos.
+
+            // ¿Hubo error léxico mientras se leía este lexema?
+            boolean existe = (errores.size() == erroresAntes);
+
             if (token != null) {
                 tokens.add(token);
+                anotarEnTablaDeSimbolos(token.lexema(), token.tipo().name(), token.categoria(), lin, col, existe);
+            } else {
+                // Si hubo un error léxico, siguienteToken() devuelve null:
+                // el error ya quedó anotado. Igual lo ponemos en la tabla de símbolos
+                // con lo que se leyó mal, marcado como "no existe".
+                String leido = codigo.substring(inicio, posicion).trim();
+                anotarEnTablaDeSimbolos(leido, "ERROR", "ERROR", lin, col, false);
             }
         }
 
         // Token final que indica "aquí termina el archivo".
         tokens.add(new Token(TipoToken.EOF, TipoToken.EOF.categoria(), "", linea, columna));
 
-        List<Simbolo> simbolos = new ArrayList<>(tablaDeSimbolos.values());
-        return new ResultadoLexico(tokens, errores, simbolos);
+        return new ResultadoLexico(tokens, errores, tablaDeSimbolos);
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -144,28 +156,20 @@ public final class Lexer {
             return crearToken(reservada, texto, lin, col);
         }
 
-        // Si no, es un identificador: lo anotamos en la tabla de símbolos.
-        anotarEnTablaDeSimbolos(texto, lin);
+        // Si no, es un identificador.
         return crearToken(TipoToken.ID, texto, lin, col);
     }
 
-    /** buscar → insertar o actualizar (docs/12 §4). */
-    private void anotarEnTablaDeSimbolos(String nombre, int lineaDondeAparece) {
-        Simbolo anterior = tablaDeSimbolos.get(nombre);
-        if (anterior == null) {
-            // insertar: primera vez que aparece
-            List<Integer> lineas = new ArrayList<>();
-            lineas.add(lineaDondeAparece);
-            tablaDeSimbolos.put(nombre, new Simbolo(nombre, "ID", lineaDondeAparece, lineas, 1));
-        } else {
-            // actualizar: agregar la línea (si es nueva) y sumar una aparición
-            List<Integer> lineas = new ArrayList<>(anterior.lineas());
-            if (!lineas.contains(lineaDondeAparece)) {
-                lineas.add(lineaDondeAparece);
-            }
-            tablaDeSimbolos.put(nombre, new Simbolo(nombre, "ID", anterior.primeraLinea(), lineas,
-                    anterior.apariciones() + 1));
-        }
+    // ════════════════════════════════════════════════════════════════════
+    //  TABLA DE SÍMBOLOS                              (docs/12 §4)
+    //  Guarda TODO lo que lee el léxico, igual que la tabla de MatrixCore:
+    //  cada token en una fila (si "temp" aparece 3 veces, son 3 filas),
+    //  y también lo que dio error, con existe = false.
+    // ════════════════════════════════════════════════════════════════════
+
+    private void anotarEnTablaDeSimbolos(String lexema, String token, String categoria,
+                                         int lin, int col, boolean existe) {
+        tablaDeSimbolos.add(new Simbolo(lexema, token, categoria, lin, col, existe));
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -175,9 +179,41 @@ public final class Lexer {
     //    LIT_REAL    = D+ . D+            LIT_LUZ    = D+ (. D+)? lx
     //    LIT_TEMP    = D+ (. D+)? C       LIT_CO2    = D+ ppm
     //    LIT_HUMEDAD = D+ (. D+)? %
+    //
+    //  Después del número (con o sin unidad) NO puede venir pegada una
+    //  letra, un dígito ni '_'. Si viene, toda la palabra está mal formada
+    //  → LEX-008 (ej. "1temp", "10m", "30c"). Es la misma idea de MatrixCore:
+    //  se toma la palabra completa y, si no es un literal válido, es error.
     // ════════════════════════════════════════════════════════════════════
 
     private Token leerNumero() {
+        int inicio = posicion;
+        int lin = linea;
+        int col = columna;
+
+        // 1. Leer el número y su unidad (si tiene)
+        Token token = leerNumeroYUnidad();
+        if (token == null) {
+            return null;   // ya se reportó LEX-005
+        }
+
+        // 2. ¿Viene algo pegado? → q157 (palabra mal formada)
+        if (!seAcabo() && (esLetra(caracterActual()) || esDigito(caracterActual()))) {
+            // recuperación: se descarta toda la palabra
+            while (!seAcabo() && (esLetra(caracterActual()) || esDigito(caracterActual()))) {
+                avanzar();
+            }
+            String palabra = codigo.substring(inicio, posicion);
+            reportarError("LEX-008", "palabra mal formada '" + palabra
+                    + "' (un nombre no puede empezar con dígito)", lin, col);
+            return null;
+        }
+
+        // 3. Si no viene nada pegado, el número es válido
+        return token;
+    }
+
+    private Token leerNumeroYUnidad() {
         int lin = linea;
         int col = columna;
         String texto = "";
@@ -220,7 +256,7 @@ public final class Lexer {
         }
 
         if (tieneDecimales) {
-            // LIT_TIEMPO y LIT_CO2 solo admiten enteros: "1.5h" → LIT_REAL 1.5 + ID h
+            // LIT_TIEMPO y LIT_CO2 solo admiten enteros: en "1.5h" la h queda pegada → LEX-008
             return crearToken(TipoToken.LIT_REAL, texto, lin, col);
         }
 
@@ -243,7 +279,7 @@ public final class Lexer {
         }
 
         // Sin unidad (o unidad a medias, como "10m" o "800p"): se queda en q119.
-        // Lo que sigue se analiza aparte: "10m" → LIT_ENTERO 10 + ID m (retroceso).
+        // Si lo que sigue es una letra pegada, leerNumero() lo marca como LEX-008.
         return crearToken(TipoToken.LIT_ENTERO, texto, lin, col);
     }
 

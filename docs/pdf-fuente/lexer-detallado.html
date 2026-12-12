@@ -1,0 +1,1033 @@
+<div class="portada">
+  <div class="titulo">El Lexer de BioDome, a detalle</div>
+  <div class="sub">Explicación completa de los 7 archivos del paquete <code>bdl.lexer</code></div>
+  <div class="desc">
+    Cómo se mueve el cursor (<code>seAcabo</code>, <code>caracterActual</code>, <code>mirar</code>, <code>avanzar</code>),
+    qué son las clases de caracteres, cómo funciona cada autómata, cada error léxico (LEX-001 a LEX-007)
+    y un recorrido paso a paso con ejemplos.<br><br>
+    Todos los fragmentos de código se copian automáticamente de los archivos <code>.java</code> reales,
+    así que los números de línea coinciden con el código.<br><br>
+    Ruta base: <code>backend/src/main/java/bdl/</code>
+  </div>
+</div>
+
+<h1>Índice</h1>
+<ol class="indice">
+  <li>La idea general: qué hace el lexer</li>
+  <li>Los 7 archivos del paquete</li>
+  <li>Token.java</li>
+  <li>TipoToken.java</li>
+  <li>PalabrasReservadas.java</li>
+  <li>Simbolo.java</li>
+  <li>ErrorLexico.java</li>
+  <li>ResultadoLexico.java</li>
+  <li>Lexer.java: atributos y constructor</li>
+  <li>El cursor: seAcabo, caracterActual, mirar, avanzar</li>
+  <li>Las clases de caracteres</li>
+  <li>analizar(): el ciclo principal</li>
+  <li>siguienteToken(): el estado q0 y LEX-001</li>
+  <li>El patrón común de los leerXxx()</li>
+  <li>Autómata de palabras y tabla de símbolos</li>
+  <li>Autómata de números y unidades (LEX-005)</li>
+  <li>Autómata de ubicación (LEX-004)</li>
+  <li>Autómata de texto (LEX-002 y LEX-006)</li>
+  <li>Autómata de operadores (LEX-003)</li>
+  <li>Autómata de delimitadores</li>
+  <li>Espacios y comentarios (LEX-007)</li>
+  <li>crearToken() y reportarError()</li>
+  <li>Resumen de los 7 errores</li>
+  <li>Recorridos completos paso a paso</li>
+  <li>Preguntas típicas de la exposición</li>
+  <li>Anexo: los 7 archivos completos</li>
+</ol>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">1. La idea general: qué hace el lexer</h1>
+
+<p>El analizador léxico es la <b>primera fase</b> del compilador. Recibe el programa <code>.bdl</code> como un texto,
+lo lee <b>carácter por carácter, de izquierda a derecha</b>, y lo agrupa en <b>tokens</b>: las "palabras" del lenguaje
+ya clasificadas.</p>
+
+<pre class="diagrama">
+   Texto de entrada                    Lo que entrega el lexer
+   ────────────────────                ──────────────────────────────────────────────
+   sensor temp @A1;          ──►       tokens:    PR_SENSOR "sensor"   (línea 1, col 1)
+                                                  ID        "temp"     (línea 1, col 8)
+                                                  LIT_UBICACION "@A1"  (línea 1, col 13)
+                                                  PUNTO_COMA ";"       (línea 1, col 16)
+                                                  EOF ""               (línea 1, col 17)
+                                       símbolos:  temp
+                                       errores:   (ninguno)
+</pre>
+
+<p>Entrega <b>tres cosas</b>:</p>
+<ul>
+  <li><b>La lista de tokens</b>, en el orden en que aparecen.</li>
+  <li><b>La lista de errores léxicos</b>: pedazos del texto que no forman ningún token válido.</li>
+  <li><b>La tabla de símbolos</b>: cada identificador distinto, con sus líneas y cuántas veces aparece.</li>
+</ul>
+
+<h2>Cómo trabaja, en una frase por paso</h2>
+<p>Usa un <b>cursor</b> (la variable <code>posicion</code>) que va recorriendo el texto. En cada vuelta:</p>
+<ol>
+  <li>Se salta los espacios y los comentarios, que no generan token.</li>
+  <li>Mira el <b>primer carácter</b> de lo que sigue y con eso decide qué autómata usar (el estado <b>q0</b>).</li>
+  <li>Ese autómata lee el token <b>completo</b> y lo guarda, o anota un error y descarta lo leído.</li>
+</ol>
+<p>Repite hasta que se acaba el texto y al final agrega el token <code>EOF</code>.</p>
+
+<h2>Dos reglas que se cumplen en todo el código</h2>
+<div class="nota">
+<b>Coincidencia más larga.</b> El lexer siempre forma el token más largo posible:
+<code>30C</code> es un solo LIT_TEMP, no un <code>30</code> y una <code>C</code>; <code>&lt;=</code> es un solo operador, no
+<code>&lt;</code> y <code>=</code>; <code>sensores</code> es un ID, no la reservada <code>sensor</code> seguida de <code>es</code>.
+</div>
+<div class="nota">
+<b>Mirar antes de avanzar.</b> Cuando el lexer necesita saber qué viene para decidir, <b>mira sin consumir</b>
+(con <code>mirar(n)</code>). Así nunca tiene que regresar el cursor. Es la forma de implementar el
+<b>retroceso</b> del autómata sin retroceder de verdad.
+</div>
+
+<h2>Qué NO hace el lexer</h2>
+<p>No revisa el <b>orden</b> de los tokens. Para el lexer, <code>; sensor @A1 temp</code> está perfecto: son cuatro
+tokens válidos. Revisar el orden es trabajo del <b>analizador sintáctico</b>.</p>
+
+<h2>Dónde se usa</h2>
+<p>Lo llama el servidor en <code>api/Servidor.java</code>, con una sola línea:</p>
+<pre class="diagrama">ResultadoLexico resultado = new Lexer(peticion.codigo()).analizar();</pre>
+<p>Se crea un lexer con el texto del editor, se llama <code>analizar()</code> y el resultado se manda al frontend como JSON.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">2. Los 7 archivos del paquete</h1>
+
+<table>
+  <tr><th>Archivo</th><th>Qué es</th><th>Para qué sirve</th></tr>
+  <tr><td><code>Lexer.java</code></td><td>clase</td><td>El analizador: el cursor, los autómatas y la recuperación de errores. Es el corazón del paquete.</td></tr>
+  <tr><td><code>TipoToken.java</code></td><td>enum</td><td>La lista de <b>todos</b> los tipos de token que existen, incluidas las 23 palabras reservadas.</td></tr>
+  <tr><td><code>PalabrasReservadas.java</code></td><td>clase</td><td>Responde "¿este texto es palabra reservada?".</td></tr>
+  <tr><td><code>Token.java</code></td><td>record</td><td>Un token: tipo, categoría, lexema, línea y columna.</td></tr>
+  <tr><td><code>Simbolo.java</code></td><td>record</td><td>Una fila de la tabla de símbolos.</td></tr>
+  <tr><td><code>ErrorLexico.java</code></td><td>record</td><td>Un error: código LEX-00X, mensaje, línea y columna.</td></tr>
+  <tr><td><code>ResultadoLexico.java</code></td><td>record</td><td>La "caja" que junta tokens, errores y símbolos.</td></tr>
+</table>
+
+<h2>¿Qué es un <code>record</code>?</h2>
+<p>Un <code>record</code> es una clase de Java que <b>solo guarda datos</b>. Al escribir</p>
+<pre class="diagrama">public record Token(TipoToken tipo, String lexema, int linea) {}</pre>
+<p>Java genera solo, sin que lo escribas:</p>
+<ul>
+  <li>el <b>constructor</b>: <code>new Token(tipo, lexema, linea)</code>;</li>
+  <li>un método para leer cada campo: <code>token.tipo()</code>, <code>token.lexema()</code>, <code>token.linea()</code>;</li>
+  <li><code>equals</code>, <code>hashCode</code> y <code>toString</code>.</li>
+</ul>
+<p>Los campos son <b>finales</b>: un record no se puede modificar una vez creado (es <b>inmutable</b>).
+Por eso, para "actualizar" un símbolo, el lexer crea uno nuevo (sección 15).</p>
+
+<h2>¿Qué es un <code>enum</code>?</h2>
+<p>Un <code>enum</code> es un tipo con una <b>lista fija de valores posibles</b>. <code>TipoToken</code> solo puede valer
+<code>PR_DOME</code>, <code>ID</code>, <code>LIT_ENTERO</code>… y nada más. Así es imposible crear por error un token con un
+tipo que no existe.</p>
+
+<h2>Cómo se relacionan</h2>
+<pre class="diagrama">
+                     ┌──────────────── Lexer ────────────────┐
+  String codigo ───► │  cursor + autómatas                   │ ───► ResultadoLexico
+                     │  usa TipoToken y PalabrasReservadas   │        ├─ List&lt;Token&gt;
+                     └───────────────────────────────────────┘        ├─ List&lt;ErrorLexico&gt;
+                                                                      └─ List&lt;Simbolo&gt;
+</pre>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">3. Token.java</h1>
+<!--FULL lexer/Token.java-->
+
+<p>Un token tiene cinco datos:</p>
+<table>
+  <tr><th>Campo</th><th>Tipo Java</th><th>Qué guarda</th><th>Ejemplo</th></tr>
+  <tr><td><code>tipo</code></td><td><code>TipoToken</code></td><td>Qué es el token</td><td><code>PR_SENSOR</code></td></tr>
+  <tr><td><code>categoria</code></td><td><code>String</code></td><td>El grupo, para que el IDE le dé color</td><td><code>"PALABRA_RESERVADA"</code></td></tr>
+  <tr><td><code>lexema</code></td><td><code>String</code></td><td>El texto tal cual aparece en el código</td><td><code>"sensor"</code></td></tr>
+  <tr><td><code>linea</code></td><td><code>int</code></td><td>Línea donde <b>empieza</b> (desde 1)</td><td><code>1</code></td></tr>
+  <tr><td><code>columna</code></td><td><code>int</code></td><td>Columna donde <b>empieza</b> (desde 1)</td><td><code>1</code></td></tr>
+</table>
+
+<div class="pregunta"><b>¿Tipo y lexema no son lo mismo?</b> No. El <b>tipo</b> es la clase de token; el <b>lexema</b> es el
+texto concreto. <code>25</code>, <code>100</code> y <code>7</code> son tres lexemas distintos del <b>mismo tipo</b> LIT_ENTERO.</div>
+
+<div class="pregunta"><b>¿Para qué guardar la categoría si se puede calcular desde el tipo?</b> Para que llegue ya
+calculada al frontend dentro del JSON. Así el frontend no necesita saber las reglas para colorear.</div>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">4. TipoToken.java</h1>
+
+<p>Es la lista de <b>todos los tipos de token</b> de BDL. Tiene dos partes: las 23 palabras reservadas y los demás tipos.</p>
+
+<h2>4.1 Las palabras reservadas (líneas 25–58)</h2>
+<!--CODE lexer/TipoToken.java 23 58-->
+<p>Cada línea define un valor del enum con <b>dos datos</b> entre paréntesis:</p>
+<pre class="diagrama">
+    PR_DOME("dome", "Declara un ecosistema artificial."),
+    ───┬───  ──┬──   ─────────────┬──────────────────
+       │       │                  └─ descripción (se muestra en el IDE)
+       │       └─ cómo se escribe en el código .bdl
+       └─ nombre del token
+</pre>
+<p>Están agrupadas por función: estructura (<code>dome</code>, <code>sensor</code>, <code>actuator</code>), tipos de sensor,
+tipos de actuador, acciones, control (<code>every</code>, <code>if</code>, <code>else</code>) y lógicos/booleanos.</p>
+
+<h2>4.2 Los demás tipos (líneas 60–89)</h2>
+<!--CODE lexer/TipoToken.java 60 89-->
+<p>Estos llevan <code>null</code> como palabra porque <b>no tienen un texto fijo</b>: <code>"25"</code>, <code>"30C"</code> y
+<code>"@A1"</code> son lexemas distintos. Ese <code>null</code> es justamente lo que distingue a una palabra reservada de lo demás.</p>
+
+<h2>4.3 Los datos y el constructor (líneas 91–108)</h2>
+<!--CODE lexer/TipoToken.java 91 108-->
+<p>Cada valor del enum guarda su <code>palabra</code> y su <code>descripcion</code>. El constructor de un enum es privado:
+Java lo llama una vez por cada valor de la lista, al cargar la clase. Nadie más puede crear valores nuevos.</p>
+
+<h2>4.4 esReservada() y categoria() (líneas 109–135)</h2>
+<!--CODE lexer/TipoToken.java 109 135-->
+<ul>
+  <li><b><code>esReservada()</code></b>: es reservada si tiene palabra (<code>palabra != null</code>). Una regla de una línea.</li>
+  <li><b><code>categoria()</code></b>: deduce el grupo del token, en este orden:
+    <ol>
+      <li>si es reservada → <code>PALABRA_RESERVADA</code>;</li>
+      <li>si es <code>ID</code> → <code>IDENTIFICADOR</code>;</li>
+      <li>si es <code>EOF</code> → <code>FIN</code>;</li>
+      <li>si su nombre empieza con <code>LIT_</code> → <code>LITERAL</code> (<code>name()</code> devuelve el nombre del valor como texto, por ejemplo <code>"LIT_TEMP"</code>);</li>
+      <li>si empieza con <code>OP_</code> → <code>OPERADOR</code>;</li>
+      <li>todo lo demás → <code>DELIMITADOR</code>.</li>
+    </ol>
+  </li>
+</ul>
+<div class="nota"><b>Ventaja de este diseño:</b> para agregar una palabra reservada nueva basta con <b>una línea</b> en este
+archivo. La tabla de reservadas y las categorías se arman solas.</div>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">5. PalabrasReservadas.java</h1>
+<!--FULL lexer/PalabrasReservadas.java-->
+
+<h2>buscar(texto) — líneas 25–32</h2>
+<p>Responde: <i>"¿este texto es una palabra reservada?"</i></p>
+<ol>
+  <li><code>TipoToken.values()</code> devuelve un arreglo con <b>todos</b> los valores del enum, en orden.</li>
+  <li>El <code>for</code> los recorre uno por uno.</li>
+  <li>Si el valor es reservada <b>y</b> su palabra es igual al texto, devuelve ese tipo. Por ejemplo <code>buscar("sensor")</code> devuelve <code>PR_SENSOR</code>.</li>
+  <li>Si termina el ciclo sin encontrarlo, devuelve <code>null</code>: <b>no es reservada</b>, así que será un ID.</li>
+</ol>
+<div class="ojo"><b>Distingue mayúsculas.</b> <code>equals</code> compara exacto: <code>"if"</code> es reservada,
+<code>"If"</code> o <code>"IF"</code> no (serían identificadores).</div>
+<div class="ojo"><b>Se usa <code>equals</code> y no <code>==</code></b>. En Java, <code>==</code> con Strings compara si son
+<b>el mismo objeto</b> en memoria, no si tienen el mismo texto. <code>equals</code> compara el contenido.</div>
+<p>El orden de <code>tipo.esReservada() &amp;&amp; ...</code> también importa: si no es reservada, <code>palabra()</code> es
+<code>null</code>, y <code>null.equals(...)</code> tronaría. Como <code>&amp;&amp;</code> es de cortocircuito, si la primera parte es
+falsa ya no evalúa la segunda.</p>
+
+<h2>todas() — líneas 35–43</h2>
+<p>Devuelve la lista de las 23 reservadas. No la usa el lexer; la usa el servidor para mostrarlas en el IDE.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">6. Simbolo.java</h1>
+<!--FULL lexer/Simbolo.java-->
+<table>
+  <tr><th>Campo</th><th>Qué guarda</th></tr>
+  <tr><td><code>nombre</code></td><td>El identificador, por ejemplo <code>temp</code></td></tr>
+  <tr><td><code>token</code></td><td>Siempre <code>"ID"</code> en esta etapa</td></tr>
+  <tr><td><code>primeraLinea</code></td><td>Línea donde apareció por primera vez</td></tr>
+  <tr><td><code>lineas</code></td><td>Todas las líneas donde aparece, <b>sin repetir</b></td></tr>
+  <tr><td><code>apariciones</code></td><td>Cuántas veces aparece en total (aquí <b>sí</b> cuentan las repetidas)</td></tr>
+</table>
+<p>Ejemplo del comentario: <code>riego riego</code> en la línea 1 y <code>luz riego</code> en la línea 2 dan
+<code>riego</code> con líneas <code>[1, 2]</code> y 3 apariciones.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>7. ErrorLexico.java</h1>
+<!--FULL lexer/ErrorLexico.java-->
+<p>Cuatro datos: el <b>código</b> (<code>LEX-001</code> a <code>LEX-007</code>), el <b>mensaje</b> legible, y la <b>línea y
+columna del primer carácter</b> del pedazo con error. El catálogo completo está en la sección 23.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>8. ResultadoLexico.java</h1>
+<!--FULL lexer/ResultadoLexico.java-->
+<p>Es la "caja" que devuelve <code>analizar()</code>. Como un método en Java solo puede devolver <b>un</b> valor, se juntan
+las tres listas en un solo objeto. El servidor lo convierte directamente al JSON
+<code>{ "tokens": [...], "errores": [...], "simbolos": [...] }</code>.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">9. Lexer.java: atributos y constructor</h1>
+<!--CODE lexer/Lexer.java 42 61-->
+
+<h2>El texto y el cursor (líneas 46–49)</h2>
+<p>Imagina <code>codigo</code> como una tira de caracteres numerados <b>desde 0</b>:</p>
+<pre class="diagrama">
+   codigo  =   s  e  n  s  o  r     t  e  m  p  ;
+   índice      0  1  2  3  4  5  6  7  8  9  10 11
+               ↑
+           posicion = 0
+</pre>
+<table>
+  <tr><th>Variable</th><th>Qué es</th><th>Valor inicial</th></tr>
+  <tr><td><code>codigo</code></td><td>El programa completo. Es <code>final</code>: no se reasigna nunca.</td><td>lo que llegue al constructor</td></tr>
+  <tr><td><code>posicion</code></td><td>El <b>cursor</b>: índice del <b>siguiente carácter que falta leer</b>. Solo avanza hacia la derecha.</td><td>0</td></tr>
+  <tr><td><code>linea</code></td><td>Línea en la que está el cursor</td><td>1</td></tr>
+  <tr><td><code>columna</code></td><td>Columna en la que está el cursor</td><td>1</td></tr>
+</table>
+<p><code>linea</code> y <code>columna</code> <b>no hacen falta para analizar</b>. Solo sirven para decirle al usuario dónde está
+cada token o error. Empiezan en 1 porque las personas cuentan desde 1, aunque Java cuente desde 0.</p>
+
+<h2>Lo que se va acumulando (líneas 53–56)</h2>
+<table>
+  <tr><th>Atributo</th><th>Tipo</th><th>Qué guarda</th></tr>
+  <tr><td><code>tokens</code></td><td><code>ArrayList&lt;Token&gt;</code></td><td>Los tokens reconocidos, en orden</td></tr>
+  <tr><td><code>errores</code></td><td><code>ArrayList&lt;ErrorLexico&gt;</code></td><td>Los errores encontrados</td></tr>
+  <tr><td><code>tablaDeSimbolos</code></td><td><code>LinkedHashMap&lt;String, Simbolo&gt;</code></td><td>Nombre del identificador → su fila</td></tr>
+</table>
+<div class="pregunta"><b>¿Por qué un <code>Map</code> para la tabla de símbolos?</b> Porque hay que <b>buscar por nombre</b>
+cada vez que aparece un identificador ("¿ya existe <code>temp</code>?"). En un Map esa búsqueda es directa con
+<code>get(nombre)</code>; en una lista habría que recorrerla toda.</div>
+<div class="pregunta"><b>¿Por qué <code>LinkedHashMap</code> y no <code>HashMap</code>?</b> Porque el <code>LinkedHashMap</code>
+<b>recuerda el orden de inserción</b>. La tabla sale en el orden en que aparecieron los identificadores en el programa.
+Un <code>HashMap</code> los devolvería en un orden revuelto.</div>
+<p>Las tres son <code>final</code>: la variable siempre apunta a la misma lista, aunque a la lista se le agreguen cosas.</p>
+
+<h2>El constructor (líneas 58–61)</h2>
+<p>Solo guarda el texto. Si llega <code>null</code> (por ejemplo, una petición vacía del frontend), lo cambia por
+<code>""</code>. Así nunca habrá un <code>NullPointerException</code> al llamar <code>codigo.length()</code>.</p>
+<p>La expresión <code>(codigo == null) ? "" : codigo</code> es un <b>operador ternario</b>: "si la condición es verdadera, usa lo
+de antes de los dos puntos; si no, lo de después". Equivale a un <code>if/else</code> en una línea.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">10. El cursor: seAcabo, caracterActual, mirar, avanzar</h1>
+
+<p>Estos cuatro métodos son <b>la única forma en que el lexer toca el texto</b>. Todos los autómatas los usan.
+Por eso conviene entenderlos primero.</p>
+<!--CODE lexer/Lexer.java 474 511-->
+
+<h2>10.1 seAcabo() — líneas 479–481</h2>
+<p>Pregunta: <i>"¿el cursor ya pasó el último carácter?"</i>. Con <code>codigo = "ab"</code>, <code>length()</code> vale 2:</p>
+<table>
+  <tr><th><code>posicion</code></th><th>¿Qué hay ahí?</th><th><code>seAcabo()</code></th></tr>
+  <tr><td>0</td><td><code>'a'</code></td><td><code>false</code></td></tr>
+  <tr><td>1</td><td><code>'b'</code></td><td><code>false</code></td></tr>
+  <tr><td>2</td><td><i>nada</i>: el índice 2 no existe</td><td><b><code>true</code></b></td></tr>
+</table>
+<p>Se usa <code>&gt;=</code> en vez de <code>==</code> por seguridad: si el cursor se pasara por cualquier razón, también cuenta
+como terminado.</p>
+<p>Aparece en casi todos los <code>while</code> como <code>!seAcabo() &amp;&amp; ...</code>: es el <b>freno</b> que evita leer
+fuera del texto.</p>
+
+<h2>10.2 mirar(adelante) — líneas 492–498</h2>
+<p>Devuelve el carácter que está <code>adelante</code> lugares más allá del cursor, <b>sin mover el cursor</b>.</p>
+<table>
+  <tr><th>Llamada</th><th>Qué devuelve</th></tr>
+  <tr><td><code>mirar(0)</code></td><td>el carácter actual (bajo el cursor)</td></tr>
+  <tr><td><code>mirar(1)</code></td><td>el siguiente</td></tr>
+  <tr><td><code>mirar(2)</code></td><td>el de dos lugares adelante</td></tr>
+</table>
+<p>Ejemplo con <code>codigo = "10ms"</code> y <code>posicion = 2</code> (el cursor está en la <code>m</code>):
+<code>mirar(0)</code> → <code>'m'</code>, <code>mirar(1)</code> → <code>'s'</code>, <code>mirar(2)</code> → <code>'\0'</code>
+(ya no hay texto). Después de las tres llamadas <code>posicion</code> sigue valiendo 2.</p>
+
+<h3>¿Por qué devuelve '\0' cuando ya no hay texto?</h3>
+<p><code>'\0'</code> es el <b>carácter nulo</b> (código 0). Funciona como <b>centinela</b>: un valor que <b>nunca coincide con nada</b>
+de lo que el lexer busca. No es letra, ni dígito, ni <code>'.'</code>, ni <code>'C'</code>, ni <code>'='</code>, ni <code>'/'</code>.</p>
+<ul>
+  <li>Gracias a eso, una pregunta como <code>mirar(1) == 'x'</code> al final del texto simplemente da <code>false</code>.</li>
+  <li>Sin el centinela, <code>codigo.charAt(i)</code> con un índice inexistente lanzaría
+      <code>StringIndexOutOfBoundsException</code> y el programa tronaría.</li>
+</ul>
+
+<h3>¿Para qué sirve mirar sin avanzar?</h3>
+<p>Es la clave del <b>retroceso</b>. Con <code>"10m"</code>: el lexer leyó <code>10</code>, ve una <code>m</code> y se pregunta
+si viene <code>ms</code> o <code>min</code>. Mira con <code>mirar(1)</code>, ve que no, y <b>no toma la m</b>. Si la hubiera
+consumido con <code>avanzar()</code>, tendría que regresar el cursor. Mirando antes de avanzar, nunca necesita regresar.</p>
+
+<h2>10.3 caracterActual() — líneas 484–486</h2>
+<p>Es un atajo de <code>mirar(0)</code>. Existe solo para que el código se lea más natural
+(<code>caracterActual() == '.'</code> en vez de <code>mirar(0) == '.'</code>). Como usa <code>mirar</code>, al final del texto
+también devuelve <code>'\0'</code> y <b>nunca truena</b>.</p>
+
+<h2>10.4 avanzar() — líneas 501–511</h2>
+<p>Es el <b>único método que mueve el cursor</b>. Hace cuatro cosas, en orden:</p>
+<ol>
+  <li><b>Lee</b> el carácter en <code>posicion</code> (línea 502).</li>
+  <li><b>Mueve</b> el cursor uno a la derecha con <code>posicion++</code> (línea 503).</li>
+  <li><b>Actualiza la ubicación</b> (líneas 504–509):
+    <ul>
+      <li>si el carácter era un salto de línea <code>'\n'</code>: pasa a la siguiente línea y la columna vuelve a 1;</li>
+      <li>si no: solo avanza la columna.</li>
+    </ul>
+  </li>
+  <li><b>Devuelve</b> el carácter leído (línea 510).</li>
+</ol>
+<p>Como devuelve el carácter, se puede escribir <code>texto = texto + avanzar();</code>: en un solo paso
+<b>consume</b> el carácter y lo <b>pega</b> al lexema.</p>
+
+<h3>Seguimiento con "a\nb"</h3>
+<table>
+  <tr><th>Llamada</th><th>Devuelve</th><th><code>posicion</code> después</th><th><code>linea</code></th><th><code>columna</code></th></tr>
+  <tr><td>(inicio)</td><td>—</td><td>0</td><td>1</td><td>1</td></tr>
+  <tr><td><code>avanzar()</code></td><td><code>'a'</code></td><td>1</td><td>1</td><td>2</td></tr>
+  <tr><td><code>avanzar()</code></td><td><code>'\n'</code></td><td>2</td><td><b>2</b></td><td><b>1</b></td></tr>
+  <tr><td><code>avanzar()</code></td><td><code>'b'</code></td><td>3</td><td>2</td><td>2</td></tr>
+</table>
+
+<div class="ojo"><b>Detalle importante:</b> <code>avanzar()</code> <b>no</b> revisa <code>seAcabo()</code>. Si se llama al final
+del texto, <code>charAt</code> lanza una excepción. Por eso <b>antes de cada <code>avanzar()</code> el código siempre
+comprueba que haya algo</b>, de una de estas tres formas:
+<ul>
+  <li>con <code>!seAcabo()</code> en la condición del <code>while</code>;</li>
+  <li>comparando <code>caracterActual()</code> o <code>mirar(n)</code> con un carácter concreto: si es igual a <code>'='</code>,
+      seguro no es el fin, porque al final devolvería <code>'\0'</code>;</li>
+  <li>porque <code>siguienteToken()</code> ya revisó el primer carácter antes de llamar al autómata.</li>
+</ul></div>
+
+<div class="nota"><b>Archivos de Windows.</b> En un archivo con saltos <code>\r\n</code>, la <code>\r</code> solo suma
+columna y la <code>\n</code> cambia de línea. Las líneas se cuentan bien igual.</div>
+
+<h2>10.5 Resumen del cursor</h2>
+<table>
+  <tr><th>Método</th><th>¿Mueve el cursor?</th><th>¿Puede tronar al final?</th><th>Al final devuelve</th></tr>
+  <tr><td><code>seAcabo()</code></td><td>no</td><td>no</td><td><code>true</code></td></tr>
+  <tr><td><code>caracterActual()</code></td><td>no</td><td>no</td><td><code>'\0'</code></td></tr>
+  <tr><td><code>mirar(n)</code></td><td>no</td><td>no</td><td><code>'\0'</code></td></tr>
+  <tr><td><code>avanzar()</code></td><td><b>sí</b>, uno a la derecha</td><td><b>sí</b> (por eso se revisa antes)</td><td>—</td></tr>
+</table>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">11. Las clases de caracteres</h1>
+<!--CODE lexer/Lexer.java 446 472-->
+
+<h2>11.1 ¿Cómo funciona <code>c &gt;= 'a' &amp;&amp; c &lt;= 'z'</code>?</h2>
+<p>En Java un <code>char</code> es, por dentro, <b>un número</b>: su código Unicode (que para estos caracteres es igual al
+ASCII). Las letras y los dígitos tienen códigos <b>consecutivos</b>:</p>
+<table>
+  <tr><th>Rango</th><th>Códigos</th></tr>
+  <tr><td><code>'0'</code> .. <code>'9'</code></td><td>48 – 57</td></tr>
+  <tr><td><code>'A'</code> .. <code>'Z'</code></td><td>65 – 90</td></tr>
+  <tr><td><code>'_'</code></td><td>95</td></tr>
+  <tr><td><code>'a'</code> .. <code>'z'</code></td><td>97 – 122</td></tr>
+</table>
+<p>Entonces <code>c &gt;= 'a' &amp;&amp; c &lt;= 'z'</code> significa "el código de <code>c</code> está entre 97 y 122", es decir,
+"<code>c</code> es una minúscula". Con la <code>'m'</code> (109): 109 ≥ 97 y 109 ≤ 122, así que es minúscula.</p>
+
+<h2>11.2 Cada clase, una por una</h2>
+
+<h3>esLetra(c) — líneas 450–452</h3>
+<p>Acepta minúsculas, mayúsculas <b>y el guion bajo</b>. Por eso <code>mi_sensor</code> o <code>_temp</code> son
+identificadores válidos.</p>
+<div class="ojo"><b>No acepta ñ ni acentos</b> (<code>á</code>, <code>é</code>…), porque sus códigos están fuera de esos
+rangos. Si escribes <code>año</code>, el lexer lee <code>a</code> como ID, da <b>LEX-001</b> por la <code>ñ</code> y luego lee
+<code>o</code> como otro ID.</div>
+
+<h3>esMayuscula(c) — líneas 454–456</h3>
+<p>Solo <code>A</code>–<code>Z</code>. La usa el autómata de ubicación, porque <code>@A1</code> exige mayúsculas después de la
+arroba.</p>
+
+<h3>esDigito(c) — líneas 458–460</h3>
+<p>Solo <code>0</code>–<code>9</code>. Ojo: compara con el <b>carácter</b> <code>'0'</code> (código 48), no con el número 0.</p>
+
+<h3>esEspacio(c) — líneas 462–464</h3>
+<p>Los cuatro "blancos" que se descartan (estado q148):</p>
+<table>
+  <tr><th>Carácter</th><th>Nombre</th></tr>
+  <tr><td><code>' '</code></td><td>espacio</td></tr>
+  <tr><td><code>'\t'</code></td><td>tabulador</td></tr>
+  <tr><td><code>'\r'</code></td><td>retorno de carro (parte del salto de línea de Windows)</td></tr>
+  <tr><td><code>'\n'</code></td><td>salto de línea</td></tr>
+</table>
+
+<h3>esInicioDeOperador(c) y esDelimitador(c) — líneas 466–472</h3>
+<p>Aquí hay un truco. <code>indexOf(c)</code> busca el carácter dentro del String y devuelve <b>su posición</b>, o
+<b>-1 si no está</b>:</p>
+<pre class="diagrama">
+   "&lt;&gt;=!-+*/".indexOf('=')   →   2     2 &gt;= 0   →  true   (sí es operador)
+   "&lt;&gt;=!-+*/".indexOf('a')   →  -1    -1 &gt;= 0   →  false  (no es operador)
+</pre>
+<p>Es una forma corta de escribir <code>c == '&lt;' || c == '&gt;' || c == '=' || ...</code>. El String funciona como
+"la lista de caracteres permitidos".</p>
+
+<h2>11.3 ¿Por qué son <code>static</code>?</h2>
+<p>Porque no usan nada del objeto (ni <code>posicion</code> ni <code>codigo</code>): solo reciben un <code>char</code> y responden
+sí o no. Son <b>funciones puras</b>: con la misma entrada siempre dan la misma respuesta.</p>
+
+<h2>11.4 Para qué sirven: son el alfabeto de los autómatas</h2>
+<p>En los diagramas de <code>docs/05-automatas.md</code> las flechas dicen "L", "D" o "M" en lugar de dibujar 52 flechas,
+una por letra. Estas funciones son exactamente esas etiquetas:</p>
+<table>
+  <tr><th>En el diagrama</th><th>En el código</th><th>Se usa en</th></tr>
+  <tr><td>L (letra)</td><td><code>esLetra(c)</code></td><td>q0 y autómata de palabras</td></tr>
+  <tr><td>D (dígito)</td><td><code>esDigito(c)</code></td><td>palabras, números, ubicación</td></tr>
+  <tr><td>M (mayúscula)</td><td><code>esMayuscula(c)</code></td><td>ubicación</td></tr>
+  <tr><td>espacio</td><td><code>esEspacio(c)</code></td><td>saltarEspaciosYComentarios</td></tr>
+  <tr><td>inicio de operador</td><td><code>esInicioDeOperador(c)</code></td><td>q0</td></tr>
+  <tr><td>delimitador</td><td><code>esDelimitador(c)</code></td><td>q0</td></tr>
+</table>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">12. analizar(): el ciclo principal</h1>
+<!--CODE lexer/Lexer.java 67 87-->
+
+<p>Cada vuelta del <code>while (true)</code> hace cuatro pasos:</p>
+<ol>
+  <li><b>Salta espacios y comentarios</b> (línea 70). Al terminar, el cursor está justo al inicio de un token, o al final del texto.</li>
+  <li><b>Revisa si terminó</b> (líneas 71–73). Debe ir <b>después</b> de saltar espacios, porque un archivo puede terminar
+      con espacios o con un comentario. Si se revisara antes, se intentaría leer un token de la nada.</li>
+  <li><b>Lee un token completo</b> (línea 74) con el autómata que corresponda.</li>
+  <li><b>Si el autómata devolvió <code>null</code></b>, hubo un error léxico que ya quedó anotado: no se agrega nada y se
+      sigue (líneas 77–79). Esta es la <b>recuperación de errores</b>: el lexer encuentra <b>todos</b> los errores en una
+      sola pasada, en vez de detenerse en el primero.</li>
+</ol>
+<p>Al salir del ciclo:</p>
+<ul>
+  <li><b>Línea 83</b>: agrega el token <code>EOF</code> (fin de archivo) con lexema vacío y la posición final. El sintáctico lo
+      necesita para saber que ya no hay más tokens.</li>
+  <li><b>Línea 85</b>: <code>tablaDeSimbolos.values()</code> saca las filas del Map (sin las llaves) y se copian a una lista.</li>
+  <li><b>Línea 86</b>: se empaqueta todo en un <code>ResultadoLexico</code>.</li>
+</ul>
+<div class="pregunta"><b>¿Por qué el <code>while (true)</code> no se cicla para siempre?</b> Porque cada llamada a
+<code>siguienteToken()</code> consume <b>al menos un carácter</b>, incluso cuando hay error. El cursor siempre avanza, así
+que tarde o temprano <code>seAcabo()</code> es verdadero y el <code>break</code> sale del ciclo.</div>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">13. siguienteToken(): el estado q0 y LEX-001</h1>
+<!--CODE lexer/Lexer.java 89 122-->
+
+<p>Es el <b>estado inicial del AFD unido</b>. Con solo mirar el <b>primer carácter</b> (sin consumirlo) decide qué
+sub-autómata usar. Es la tabla "primer carácter → sub-autómata" de <code>docs/05 §5.8</code>:</p>
+<table>
+  <tr><th>Primer carácter</th><th>Autómata</th><th>Tokens que puede dar</th></tr>
+  <tr><td>letra o <code>_</code></td><td><code>leerPalabra()</code></td><td>ID o palabra reservada</td></tr>
+  <tr><td>dígito</td><td><code>leerNumero()</code></td><td>LIT_ENTERO, LIT_REAL, LIT_TEMP, LIT_HUMEDAD, LIT_TIEMPO, LIT_LUZ, LIT_CO2</td></tr>
+  <tr><td><code>@</code></td><td><code>leerUbicacion()</code></td><td>LIT_UBICACION</td></tr>
+  <tr><td><code>"</code></td><td><code>leerTexto()</code></td><td>LIT_TEXTO</td></tr>
+  <tr><td><code>&lt; &gt; = ! - + * /</code></td><td><code>leerOperador()</code></td><td>OP_REL, OP_ASIG, OP_DIR, OP_ARIT</td></tr>
+  <tr><td><code>{ } ( ) ; ,</code></td><td><code>leerDelimitador()</code></td><td>LLAVE_A/C, PAREN_A/C, PUNTO_COMA, COMA</td></tr>
+  <tr><td>cualquier otro</td><td>(ninguno)</td><td><b>LEX-001</b></td></tr>
+</table>
+<p>Esto funciona porque <b>ningún carácter inicial pertenece a dos grupos</b>: con cada carácter hay un solo camino.
+Eso es lo que hace al autómata <b>determinista</b>.</p>
+
+<h2>LEX-001: carácter no reconocido (estado q118) — líneas 116–121</h2>
+<p>Si el carácter no encaja en ningún grupo (por ejemplo <code>#</code>, <code>$</code>, <code>ñ</code>, <code>?</code>,
+<code>.</code>), ningún autómata puede empezar:</p>
+<ol>
+  <li>Se guardan la línea y la columna <b>antes</b> de avanzar, para reportar dónde estaba el carácter.</li>
+  <li><code>avanzar()</code> lo consume. Esa es la <b>recuperación</b>: se descarta solo ese carácter.</li>
+  <li>Se anota el error con el carácter dentro del mensaje.</li>
+  <li>Se devuelve <code>null</code>, y <code>analizar()</code> sigue con lo que viene.</li>
+</ol>
+<pre class="diagrama">
+   sensor # temp;   ──►   PR_SENSOR "sensor"
+                          LEX-001 "carácter no reconocido '#'"  (línea 1, col 8)
+                          ID "temp"
+                          PUNTO_COMA ";"
+                          EOF
+</pre>
+<div class="ojo"><b>Si no se consumiera el carácter</b>, la siguiente vuelta de <code>analizar()</code> vería otra vez el mismo
+<code>#</code>, volvería a dar error, y así para siempre: un ciclo infinito. Por eso es obligatorio el <code>avanzar()</code>.</div>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">14. El patrón común de los leerXxx()</h1>
+<p>Todos los autómatas empiezan igual:</p>
+<pre class="diagrama">
+   int lin = linea;        // dónde EMPIEZA el token
+   int col = columna;
+   String texto = "";      // el lexema, que se va armando
+</pre>
+<div class="pregunta"><b>¿Por qué guardar <code>lin</code> y <code>col</code> al inicio?</b> Porque <code>avanzar()</code> va
+cambiando <code>linea</code> y <code>columna</code> mientras se lee. El token debe reportar dónde <b>empieza</b>, no dónde
+termina. En <code>sensor</code>, al terminar de leer, <code>columna</code> ya vale 7; por eso se guarda antes el 1.</div>
+<p>Y todos terminan de una de dos formas:</p>
+<ul>
+  <li><code>return crearToken(tipo, texto, lin, col);</code> → token válido;</li>
+  <li><code>reportarError(...); return null;</code> → error anotado, nada que agregar.</li>
+</ul>
+<p>El <code>texto</code> se arma pegando caracteres con <code>texto = texto + avanzar();</code>. Cada vez que se hace eso, se
+consume un carácter y se agrega al final del lexema.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">15. Autómata de palabras y tabla de símbolos</h1>
+<h2>15.1 leerPalabra(): L (L | D)*</h2>
+<!--CODE lexer/Lexer.java 124 150-->
+<pre class="diagrama">
+            L                L, D
+   (q0) ────────► ((q1)) ◄──────┐
+                     └──────────┘          q1 = estado de aceptación
+</pre>
+<ul>
+  <li><b>Línea 134, la primera letra:</b> no se comprueba porque <code>siguienteToken()</code> ya verificó que es letra o
+      <code>_</code>. Transición q0 → q1.</li>
+  <li><b>Líneas 137–139, el ciclo:</b> mientras sigan letras, dígitos o <code>_</code>, los consume (q1 → q1). Se detiene en
+      el primer carácter que no sea de esos (espacio, <code>;</code>, <code>=</code>…) <b>sin consumirlo</b>: ese carácter es
+      el inicio del siguiente token.</li>
+  <li><b>Líneas 142–145, ¿reservada?</b> Primero lee la palabra <b>completa</b> y después la busca. Si
+      <code>buscar</code> devuelve un tipo, es reservada.</li>
+  <li><b>Líneas 148–149, identificador:</b> si no es reservada, se anota en la tabla de símbolos y se devuelve como
+      <code>ID</code>.</li>
+</ul>
+<div class="nota"><b>Por qué primero leer completo y después buscar:</b> así <code>sensor</code> es reservada, pero
+<code>sensores</code> es ID (se lee entera y no está en la lista), y <code>if2</code> también es ID. Eso es la coincidencia más
+larga. Cuando la palabra completa sí es reservada, "gana" la reservada sobre ID.</div>
+
+<h2>15.2 anotarEnTablaDeSimbolos(): buscar → insertar o actualizar</h2>
+<!--CODE lexer/Lexer.java 152 169-->
+<ol>
+  <li><b>Buscar</b> (línea 154): <code>get(nombre)</code> devuelve el símbolo si ya existía, o <code>null</code> si no.</li>
+  <li><b>Insertar</b>, si es la primera vez (líneas 155–159): se crea la lista de líneas con la línea actual y un símbolo con
+      1 aparición.</li>
+  <li><b>Actualizar</b>, si ya existía (líneas 160–168):
+    <ul>
+      <li>se <b>copia</b> la lista de líneas con <code>new ArrayList&lt;&gt;(...)</code>;</li>
+      <li>se agrega la línea <b>solo si es nueva</b> (<code>!lineas.contains(...)</code>), para no repetirla;</li>
+      <li>se crea un <code>Simbolo</code> nuevo que conserva la primera línea y suma 1 a las apariciones;</li>
+      <li><code>put</code> con el mismo nombre <b>reemplaza</b> la fila vieja en el Map.</li>
+    </ul>
+  </li>
+</ol>
+<div class="pregunta"><b>¿Por qué crear un <code>Simbolo</code> nuevo en vez de modificar el viejo?</b> Porque
+<code>Simbolo</code> es un <code>record</code>: es inmutable, no tiene "setters". Y la lista se copia para no modificar la del
+símbolo anterior.</div>
+<h3>Ejemplo</h3>
+<pre class="diagrama">
+   1:  sensor temperature temp @A1;
+   2:  if temp &gt; 30C { alert "calor"; } else { log temp; }
+</pre>
+<table>
+  <tr><th>Aparición</th><th>Línea</th><th>Qué pasa</th><th>Estado de <code>temp</code></th></tr>
+  <tr><td>1.ª</td><td>1</td><td>insertar</td><td>líneas [1], 1 aparición</td></tr>
+  <tr><td>2.ª</td><td>2</td><td>actualizar, línea nueva</td><td>líneas [1, 2], 2 apariciones</td></tr>
+  <tr><td>3.ª</td><td>2</td><td>actualizar, línea repetida</td><td>líneas [1, 2], <b>3</b> apariciones</td></tr>
+</table>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">16. Autómata de números y unidades (LEX-005)</h1>
+<p>Es el autómata más complejo, porque un mismo inicio (dígitos) lleva a <b>siete</b> tipos de token distintos:</p>
+<table>
+  <tr><th>Token</th><th>Expresión regular</th><th>Ejemplos</th></tr>
+  <tr><td>LIT_ENTERO</td><td><code>D+</code></td><td><code>25</code></td></tr>
+  <tr><td>LIT_REAL</td><td><code>D+ . D+</code></td><td><code>25.5</code></td></tr>
+  <tr><td>LIT_TEMP</td><td><code>D+ (. D+)? C</code></td><td><code>30C</code>, <code>22.5C</code></td></tr>
+  <tr><td>LIT_HUMEDAD</td><td><code>D+ (. D+)? %</code></td><td><code>60%</code>, <code>45.5%</code></td></tr>
+  <tr><td>LIT_LUZ</td><td><code>D+ (. D+)? lx</code></td><td><code>500lx</code></td></tr>
+  <tr><td>LIT_TIEMPO</td><td><code>D+ (ms | s | min | h)</code></td><td><code>500ms</code>, <code>5s</code>, <code>10min</code>, <code>2h</code></td></tr>
+  <tr><td>LIT_CO2</td><td><code>D+ ppm</code></td><td><code>800ppm</code></td></tr>
+</table>
+
+<h2>Paso 1: la parte entera (q119) — líneas 180–190</h2>
+<!--CODE lexer/Lexer.java 180 190-->
+<p>Consume todos los dígitos seguidos. Cuando el <code>while</code> termina, el cursor está en lo primero que no es dígito.
+<code>tieneDecimales</code> recuerda si después se leyó una parte decimal (se usa en el paso 4).</p>
+
+<h2>Paso 2: ¿hay punto decimal? (q120, q121) — líneas 191–206</h2>
+<!--CODE lexer/Lexer.java 191 206-->
+<p>Aquí se ve muy claro el <b>mirar antes de avanzar</b>. Al ver el <code>.</code>, antes de tomarlo, mira el siguiente
+carácter con <code>mirar(1)</code>:</p>
+<ul>
+  <li><b>Hay un dígito</b> → es un real válido (<code>25.5</code>): consume el punto y todos los decimales.</li>
+  <li><b>No hay dígito</b> (<code>25.</code> seguido de espacio, <code>;</code> o fin) → <b>LEX-005, literal real incompleto</b>.
+      Consume también el punto, así que se descarta <code>"25."</code> completo, y devuelve <code>null</code>.</li>
+</ul>
+<pre class="diagrama">
+   umbral = 25.;    ──►   ID "umbral", OP_ASIG "=",
+                          LEX-005 "literal real incompleto '25.'",
+                          PUNTO_COMA ";"
+</pre>
+
+<h2>Paso 3: unidades que valen para enteros y reales — líneas 208–220</h2>
+<!--CODE lexer/Lexer.java 208 220-->
+<p>La <code>C</code> y el <code>%</code> son de un solo carácter. La unidad <code>lx</code> tiene dos, así que se confirma la
+<code>x</code> con <code>mirar(1)</code> <b>antes</b> de consumir nada. Si después de <code>500</code> viene una <code>l</code> que
+no va seguida de <code>x</code>, no se toma.</p>
+<p>En la línea 218, <code>texto + avanzar() + avanzar()</code> se evalúa de izquierda a derecha: el primer
+<code>avanzar()</code> devuelve <code>'l'</code>, el segundo <code>'x'</code>, y ambos se pegan al texto.</p>
+
+<h2>Paso 4: si tiene decimales, se detiene aquí — líneas 222–225</h2>
+<!--CODE lexer/Lexer.java 222 225-->
+<p>Según la especificación, tiempo y CO₂ <b>solo aceptan enteros</b>. Entonces <code>1.5h</code> da LIT_REAL <code>1.5</code>
+y la <code>h</code> queda para el siguiente token, que será ID <code>h</code>.</p>
+
+<h2>Paso 5: unidades solo para enteros — líneas 227–243</h2>
+<!--CODE lexer/Lexer.java 227 243-->
+<p>Siempre se confirma la unidad <b>completa</b> con <code>mirar(1)</code> y <code>mirar(2)</code> antes de consumir:</p>
+<table>
+  <tr><th>Condición</th><th>Unidad</th><th>Token</th></tr>
+  <tr><td><code>m</code> + <code>s</code></td><td>ms</td><td>LIT_TIEMPO</td></tr>
+  <tr><td><code>m</code> + <code>i</code> + <code>n</code></td><td>min</td><td>LIT_TIEMPO</td></tr>
+  <tr><td><code>s</code> o <code>h</code></td><td>s, h</td><td>LIT_TIEMPO</td></tr>
+  <tr><td><code>p</code> + <code>p</code> + <code>m</code></td><td>ppm</td><td>LIT_CO2</td></tr>
+</table>
+
+<h2>Paso 6: sin unidad se queda como entero (el retroceso) — líneas 245–247</h2>
+<!--CODE lexer/Lexer.java 245 248-->
+<p>Si no se cumplió ninguna unidad, el token es <code>LIT_ENTERO</code>. Casos con la unidad a medias:</p>
+<table>
+  <tr><th>Entrada</th><th>Qué pasa</th><th>Tokens</th></tr>
+  <tr><td><code>10m</code></td><td>después de la <code>m</code> no viene <code>s</code> ni <code>in</code></td><td>LIT_ENTERO <code>10</code> + ID <code>m</code></td></tr>
+  <tr><td><code>800p</code></td><td>no viene <code>pm</code></td><td>LIT_ENTERO <code>800</code> + ID <code>p</code></td></tr>
+  <tr><td><code>30c</code></td><td>la <code>c</code> minúscula no es unidad</td><td>LIT_ENTERO <code>30</code> + ID <code>c</code></td></tr>
+  <tr><td><code>10mi</code></td><td><code>mirar(2)</code> no es <code>n</code></td><td>LIT_ENTERO <code>10</code> + ID <code>mi</code></td></tr>
+  <tr><td><code>1.5h</code></td><td>tiene decimales (paso 4)</td><td>LIT_REAL <code>1.5</code> + ID <code>h</code></td></tr>
+</table>
+<div class="nota"><b>Esto es el retroceso del autómata.</b> En el diagrama, el autómata avanzaría a un estado de "posible
+unidad", se atoraría y regresaría al último estado de aceptación (q119). En el código no se regresa nunca, porque
+<b>nunca se avanzó</b>: se miró primero.</div>
+<div class="ojo"><b>Caso curioso:</b> <code>5sensor</code> da LIT_TIEMPO <code>5s</code> y después ID <code>ensor</code>, porque la
+<code>s</code> sola ya es una unidad válida. Para evitarlo hay que poner un espacio: <code>5 sensor</code>.</div>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">17. Autómata de ubicación (LEX-004)</h1>
+<!--CODE lexer/Lexer.java 250 279-->
+<pre class="diagrama">
+            @            M              D
+   (q0) ───────► (q127) ───► (q128) ───► ((q129))
+                              ↺ M         ↺ D
+</pre>
+<ol>
+  <li><b>Línea 260</b>: consume la <code>@</code> (q0 → q127).</li>
+  <li><b>Líneas 263–265</b>: consume todas las mayúsculas que haya (q127 → q128 → q128).</li>
+  <li><b>Líneas 267–271</b>: consume todos los dígitos y los cuenta en <code>digitos</code> (q128 → q129 → q129).</li>
+  <li><b>Líneas 274–277</b>: valida. Si falla alguna condición → <b>LEX-004, ubicación mal formada</b>.</li>
+</ol>
+
+<h2>Las tres condiciones de LEX-004 (línea 274)</h2>
+<table>
+  <tr><th>Condición</th><th>Qué atrapa</th><th>Ejemplos</th></tr>
+  <tr><td><code>texto.length() == 1</code></td><td>solo se leyó la <code>@</code></td><td><code>@</code>, <code>@a1</code>, <code>@ A1</code></td></tr>
+  <tr><td><code>digitos == 0</code></td><td>faltan los números</td><td><code>@A</code>, <code>@AB</code></td></tr>
+  <tr><td><code>!esMayuscula(texto.charAt(1))</code></td><td>después de la <code>@</code> vino un dígito y no una letra</td><td><code>@12</code></td></tr>
+</table>
+<div class="ojo"><b>El orden de las condiciones importa.</b> <code>||</code> es de cortocircuito: si la primera condición es
+verdadera, ya no evalúa las demás. Si <code>texto</code> fuera solo <code>"@"</code>, <code>texto.charAt(1)</code> lanzaría una
+excepción porque no existe el índice 1. Al poner primero <code>length() == 1</code>, ese caso nunca llega al
+<code>charAt</code>.</div>
+<p>Con <code>@a1</code>: la <code>a</code> minúscula no es mayúscula ni dígito, así que los dos <code>while</code> no consumen
+nada. Da LEX-004 por <code>"@"</code> y después <code>a1</code> se lee como un ID normal.</p>
+<p>La recuperación es descartar lo leído: se devuelve <code>null</code> y lo consumido ya no se vuelve a leer.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">18. Autómata de texto (LEX-002 y LEX-006)</h1>
+<!--CODE lexer/Lexer.java 281 332-->
+<pre class="diagrama">
+            "             "
+   (q0) ───────► (q130) ───────► ((q132))       q130: dentro del texto
+                  │  ▲ ↺ cualquier otro          q131: después de una \
+               \  ▼  │ " \ n t
+                 (q131)
+</pre>
+<p>Primero consume la comilla de apertura (línea 291). Después, en cada vuelta del <code>while (true)</code>, revisa
+<b>en este orden</b>:</p>
+
+<h2>1. ¿Fin de archivo o salto de línea? → LEX-002 (líneas 295–298)</h2>
+<p>En BDL una cadena <b>no puede ocupar varias líneas</b>. Si llega un <code>\n</code> o se acaba el archivo antes de la comilla
+de cierre, es <b>LEX-002, cadena sin cierre</b>.</p>
+<ul>
+  <li>Se reporta en la posición de la <b>comilla de apertura</b> (<code>lin</code>, <code>col</code>), que es donde el usuario debe buscar.</li>
+  <li>Lo leído se descarta. El <code>\n</code> <b>no se consume</b>, así que el análisis sigue normal en la línea siguiente.</li>
+</ul>
+<pre class="diagrama">
+   1:  alert "calor;          ──►   PR_ALERT, LEX-002 (línea 1, col 7)
+   2:  log temp;                    PR_LOG, ID "temp", PUNTO_COMA   ← la línea 2 se analiza bien
+</pre>
+
+<h2>2. ¿Comilla de cierre? → token (líneas 302–306)</h2>
+<p>Se consume y se entrega el <code>LIT_TEXTO</code> completo, <b>con todo y comillas</b> en el lexema.</p>
+
+<h2>3. ¿Diagonal invertida? → secuencia de escape (líneas 309–326)</h2>
+<ol>
+  <li>Se guardan <code>linEscape</code> y <code>colEscape</code>, para que un error apunte <b>al escape</b> y no al inicio de la cadena.</li>
+  <li>Se consume la <code>\</code>.</li>
+  <li>Si después viene fin de línea o de archivo → también es LEX-002.</li>
+  <li>Se consume el carácter escapado.</li>
+  <li>Si no es uno de los cuatro válidos → <b>LEX-006, escape inválido</b>.</li>
+  <li><code>continue</code>: se vuelve al inicio del ciclo y se sigue leyendo la cadena.</li>
+</ol>
+<table>
+  <tr><th>Escape</th><th>Significa</th></tr>
+  <tr><td><code>\"</code></td><td>una comilla dentro del texto</td></tr>
+  <tr><td><code>\\</code></td><td>una diagonal invertida</td></tr>
+  <tr><td><code>\n</code></td><td>salto de línea</td></tr>
+  <tr><td><code>\t</code></td><td>tabulador</td></tr>
+</table>
+<div class="nota"><b>LEX-006 no tira la cadena.</b> Se anota el error pero <b>no</b> se devuelve <code>null</code>: el
+<code>continue</code> sigue leyendo, y si aparece la comilla de cierre <b>sí se entrega el LIT_TEXTO</b>. Es una recuperación
+más suave: un escape malo no hace perder todo el texto.
+<br><code>alert "hola\q";</code> → PR_ALERT, LEX-006 en la <code>\</code>, LIT_TEXTO <code>"hola\q"</code>, PUNTO_COMA.</div>
+<div class="pregunta"><b>¿Por qué <code>\"</code> no cierra la cadena?</b> Porque esa comilla se consume aquí, como parte del
+escape (línea 319). Nunca llega a la revisión del paso 2.</div>
+<div class="ojo"><b>Detalle de Java:</b> en el código se escribe <code>'\\'</code> porque la diagonal también es carácter de
+escape <b>en Java</b>. <code>'\\'</code> es <b>una sola</b> diagonal. Igual, <code>'\n'</code> es un solo carácter (el salto de
+línea), no dos.</div>
+
+<h2>4. Cualquier otro carácter (línea 330)</h2>
+<p>Forma parte del texto: se consume y se pega al lexema (q130 → q130).</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">19. Autómata de operadores (LEX-003)</h1>
+<!--CODE lexer/Lexer.java 334 374-->
+<p>Aquí el primer carácter se consume desde el inicio (línea 343) y luego se decide según cuál fue, mirando el
+siguiente con <code>caracterActual()</code>:</p>
+<table>
+  <tr><th>Primer carácter</th><th>Si sigue…</th><th>Token</th><th>Si no…</th><th>Token</th></tr>
+  <tr><td><code>&lt;</code> <code>&gt;</code></td><td><code>=</code></td><td>OP_REL <code>&lt;=</code> <code>&gt;=</code></td><td>—</td><td>OP_REL <code>&lt;</code> <code>&gt;</code></td></tr>
+  <tr><td><code>=</code></td><td><code>=</code></td><td>OP_REL <code>==</code></td><td>—</td><td>OP_ASIG <code>=</code></td></tr>
+  <tr><td><code>!</code></td><td><code>=</code></td><td>OP_REL <code>!=</code></td><td>—</td><td><b>LEX-003</b></td></tr>
+  <tr><td><code>-</code></td><td><code>&gt;</code></td><td>OP_DIR <code>-&gt;</code></td><td>—</td><td>OP_ARIT <code>-</code></td></tr>
+  <tr><td><code>+</code> <code>*</code> <code>/</code></td><td>—</td><td>OP_ARIT</td><td></td><td></td></tr>
+</table>
+<p>Con un solo carácter de "mirada" se resuelve todo. De nuevo es coincidencia más larga: <code>&lt;=</code> es un solo token.</p>
+
+<h2>LEX-003: operador incompleto (líneas 357–364)</h2>
+<p>En BDL el <code>!</code> solo existe como parte de <code>!=</code> (la negación lógica se escribe con la palabra
+<code>not</code>). Como el <code>!</code> ya se consumió en la línea 343, la recuperación es simplemente descartarlo y devolver
+<code>null</code>. Lo que venga después se analiza normal.</p>
+
+<h2>El truco de <code>"" + c</code></h2>
+<div class="ojo">En Java, <code>char + char</code> <b>suma los códigos numéricos</b>: <code>'&lt;' + '='</code> da
+<code>60 + 61 = 121</code>, un número y no <code>"&lt;="</code>. Poner <code>""</code> al inicio fuerza a que todo sea
+concatenación de Strings: <code>"" + '&lt;'</code> da <code>"&lt;"</code>, y <code>"&lt;" + '='</code> da <code>"&lt;="</code>.</div>
+
+<h2>El signo menos</h2>
+<p>El lexer no decide si <code>-5</code> es "restar" o "número negativo": siempre entrega OP_ARIT <code>-</code> y LIT_ENTERO
+<code>5</code>. El sintáctico decide qué significan juntos según el contexto.</p>
+
+<h2>¿Y el <code>/</code>?</h2>
+<p>Para cuando llega aquí, <code>saltarEspaciosYComentarios()</code> ya comprobó que no es <code>//</code> ni <code>/*</code>.
+Un <code>/</code> que llega a <code>leerOperador</code> siempre es la división.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">20. Autómata de delimitadores</h1>
+<!--CODE lexer/Lexer.java 376 400-->
+<p>Es el más simple: cada delimitador es exactamente <b>un carácter</b>, así que basta consumirlo y traducirlo a su tipo
+con una cadena de <code>if / else if</code>.</p>
+<table>
+  <tr><th>Carácter</th><th>Token</th><th>Uso</th></tr>
+  <tr><td><code>{</code></td><td>LLAVE_A</td><td>abre bloque</td></tr>
+  <tr><td><code>}</code></td><td>LLAVE_C</td><td>cierra bloque</td></tr>
+  <tr><td><code>(</code></td><td>PAREN_A</td><td>abre paréntesis</td></tr>
+  <tr><td><code>)</code></td><td>PAREN_C</td><td>cierra paréntesis</td></tr>
+  <tr><td><code>;</code></td><td>PUNTO_COMA</td><td>fin de instrucción</td></tr>
+  <tr><td><code>,</code></td><td>COMA</td><td>separador</td></tr>
+</table>
+<p>El último <code>else</code> (línea 396) es la coma sin preguntar: <code>esDelimitador()</code> ya garantizó que
+<code>c</code> es uno de los seis, y si no fue ninguno de los otros cinco, solo puede ser la coma.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">21. Espacios y comentarios (LEX-007)</h1>
+
+<h2>21.1 saltarEspaciosYComentarios() — líneas 406–422</h2>
+<!--CODE lexer/Lexer.java 402 422-->
+<p>Es un ciclo porque puede haber muchos blancos y comentarios seguidos (espacio, comentario, salto de línea, otro
+comentario…). Sale cuando encuentra algo que <b>no</b> es nada de eso, o cuando se acaba el texto.</p>
+<table>
+  <tr><th>Si ve…</th><th>Hace</th></tr>
+  <tr><td>un espacio (q148)</td><td>lo consume, sin generar token</td></tr>
+  <tr><td><code>//</code> (q140 → q141)</td><td>consume todo hasta el <code>\n</code>, <b>sin incluirlo</b>. El <code>\n</code> se consume en la siguiente vuelta como espacio normal.</td></tr>
+  <tr><td><code>/*</code> (q140 → q154)</td><td>llama a <code>saltarComentarioDeBloque()</code></td></tr>
+  <tr><td>cualquier otra cosa</td><td><code>return</code>: ahí empieza un token</td></tr>
+</table>
+<p>Para distinguir un comentario de la división se usa <code>mirar(1)</code>: un <code>/</code> seguido de otro <code>/</code> o de
+<code>*</code> es comentario; un <code>/</code> seguido de cualquier otra cosa se deja para <code>leerOperador()</code>.</p>
+
+<h2>21.2 saltarComentarioDeBloque() — líneas 424–444</h2>
+<!--CODE lexer/Lexer.java 424 444-->
+<pre class="diagrama">
+          /           *                  *                /
+   (q0) ────► (q140) ────► (q154) ──────────► (q155) ─────────► ((q156))  comentario cerrado
+                            ↺ otro    ◄──────── otro
+                            │                   │
+                            └── fin de archivo ─┴──►  LEX-007
+</pre>
+<p>Paso a paso:</p>
+<ol>
+  <li><b>Líneas 425–426</b>: guarda <code>lin</code> y <code>col</code> de donde está el <code>/*</code>. Si hay error, se
+      reporta <b>donde se abrió el comentario</b>, que es lo que el usuario necesita para encontrarlo.</li>
+  <li><b>Líneas 427–428</b>: consume el <code>/</code> y el <code>*</code>. No hace falta comprobarlos, porque el método que lo
+      llamó ya vio que eran esos dos.</li>
+  <li><b>Ciclo dentro del comentario</b> (q154). En cada vuelta:
+    <ul>
+      <li><b>¿Se acabó el archivo?</b> (líneas 432–436) → <b>LEX-007</b>.</li>
+      <li><b>¿Viene <code>*/</code>?</b> (líneas 437–441): se confirma la <code>/</code> con <code>mirar(1)</code> antes de consumir. Si es así, se consumen los dos y el comentario termina (q155 → q156).</li>
+      <li><b>Cualquier otra cosa</b> (línea 442), incluidos los saltos de línea: se consume y se ignora. Por eso un comentario de bloque puede ocupar varias líneas.</li>
+    </ul>
+  </li>
+</ol>
+
+<h2>21.3 LEX-007: comentario sin cierre, a detalle</h2>
+<p><b>Cuándo ocurre:</b> cuando alguien abre <code>/*</code> y nunca escribe <code>*/</code>. El ciclo consume todo hasta el final
+del archivo buscando el cierre, y en algún momento <code>seAcabo()</code> da verdadero.</p>
+<pre class="diagrama">
+   1:  sensor temperature temp @A1;
+   2:  /* esto es un comentario
+   3:  actuator ventilation vent @B2;
+</pre>
+<ul>
+  <li>Línea 1: tokens normales.</li>
+  <li>Línea 2, columna 1: se abre <code>/*</code>. El ciclo se "come" el resto de la línea 2 <b>y toda la línea 3</b> buscando
+      <code>*/</code>.</li>
+  <li>Se acaba el archivo → <b>LEX-007 en línea 2, columna 1</b>.</li>
+  <li>La línea 3 <b>no genera tokens</b>: para el lexer era parte del comentario. Es justo lo que pasa en Java o en C si
+      olvidas cerrar un <code>/*</code>.</li>
+</ul>
+
+<h3>Los dos estados donde puede ocurrir: q154 y q155</h3>
+<p>El comentario del código dice <i>"se acabó el archivo en q154 o q155"</i>:</p>
+<table>
+  <tr><th>Estado</th><th>Significado</th><th>Ejemplo que termina ahí</th></tr>
+  <tr><td>q154</td><td>dentro del comentario, normal</td><td><code>/* hola</code></td></tr>
+  <tr><td>q155</td><td>ya se vio un <code>*</code> que podría cerrar, pero no llegó la <code>/</code></td><td><code>/* hola *</code></td></tr>
+</table>
+<p>En el segundo caso, <code>caracterActual() == '*'</code> es verdadero, pero <code>mirar(1)</code> devuelve <code>'\0'</code>
+(el centinela), que no es <code>/</code>. Entonces se consume el <code>*</code> como cualquier carácter; en la siguiente vuelta
+<code>seAcabo()</code> es verdadero y se reporta LEX-007. Los dos casos caen en el mismo <code>if (seAcabo())</code>: no hace
+falta un <code>if</code> por estado.</p>
+
+<h3>¿Por qué la recuperación es "no hacer nada"?</h3>
+<p>En los demás errores, recuperarse significa "descartar lo malo y seguir". Aquí lo malo es <b>todo lo que queda del
+archivo</b>, y el cursor ya está al final. Solo hay que hacer <code>return</code>.</p>
+
+<h3>¿Por qué este método no devuelve null como los demás?</h3>
+<p>Porque no lo llama <code>siguienteToken()</code>, sino <code>saltarEspaciosYComentarios()</code>. Los comentarios nunca
+producen token, así que el método es <code>void</code> y el error se anota directo con <code>reportarError()</code>. Después,
+en <code>analizar()</code>, <code>seAcabo()</code> es verdadero, se sale del ciclo y se agrega EOF. El resultado tiene los tokens
+anteriores al comentario, el error LEX-007 y EOF.</p>
+
+<div class="nota"><b>Diferencia con LEX-002:</b> una cadena sin cierre se corta en el salto de línea, porque las cadenas son
+de una sola línea. Un comentario de bloque <b>sí</b> puede tener saltos de línea, así que solo el <b>fin del archivo</b>
+puede dejarlo sin cerrar.</div>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">22. crearToken() y reportarError()</h1>
+<!--CODE lexer/Lexer.java 513 524-->
+<ul>
+  <li><b><code>crearToken</code></b> es un atajo para no repetir <code>tipo.categoria()</code> en cada <code>return</code>.
+      La categoría sale del propio tipo (sección 4.4). Es <code>static</code> porque no usa nada del objeto.</li>
+  <li><b><code>reportarError</code></b> agrega el error a la lista con su código, el mensaje con el prefijo
+      <code>"Error léxico: "</code> y su posición. <b>No lanza excepción ni detiene nada</b>: por eso el análisis sigue.
+      No es <code>static</code> porque sí usa la lista <code>errores</code> del objeto.</li>
+</ul>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>23. Resumen de los 7 errores</h1>
+<table>
+  <tr><th>Código</th><th>Método</th><th>Causa</th><th>Ejemplo</th><th>Recuperación</th></tr>
+  <tr><td>LEX-001</td><td><code>siguienteToken</code></td><td>carácter que ningún autómata acepta</td><td><code>#</code>, <code>ñ</code></td><td>descarta ese carácter</td></tr>
+  <tr><td>LEX-002</td><td><code>leerTexto</code></td><td>cadena sin <code>"</code> de cierre antes del salto de línea o del fin</td><td><code>"hola</code></td><td>descarta hasta el fin de la línea</td></tr>
+  <tr><td>LEX-003</td><td><code>leerOperador</code></td><td><code>!</code> sin <code>=</code></td><td><code>!x</code></td><td>descarta el <code>!</code></td></tr>
+  <tr><td>LEX-004</td><td><code>leerUbicacion</code></td><td><code>@</code> sin mayúsculas o sin dígitos</td><td><code>@A</code>, <code>@12</code></td><td>descarta lo leído</td></tr>
+  <tr><td>LEX-005</td><td><code>leerNumero</code></td><td>punto sin decimales</td><td><code>25.</code></td><td>descarta <code>"25."</code></td></tr>
+  <tr><td>LEX-006</td><td><code>leerTexto</code></td><td>escape distinto de <code>\" \\ \n \t</code></td><td><code>"a\q"</code></td><td>lo anota y <b>sigue</b> dentro de la cadena</td></tr>
+  <tr><td>LEX-007</td><td><code>saltarComentarioDeBloque</code></td><td><code>/*</code> sin <code>*/</code></td><td><code>/* hola</code></td><td>descarta hasta el fin del archivo</td></tr>
+</table>
+<p>En todos, la posición reportada es la del <b>primer carácter</b> del pedazo con error, excepto LEX-006, que apunta a la
+<code>\</code> del escape.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">24. Recorridos completos paso a paso</h1>
+
+<h2>24.1 Un ejemplo sin errores: <code>if t&gt;=30C</code></h2>
+<pre class="diagrama">
+   índice:   0  1  2  3  4  5  6  7  8
+   char:     i  f     t  &gt;  =  3  0  C
+</pre>
+<table>
+  <tr><th>Paso</th><th>Cursor</th><th>Qué pasa</th><th>Resultado</th></tr>
+  <tr><td>1</td><td>0</td><td><code>saltarEspacios</code>: <code>i</code> no es espacio, sale. <code>siguienteToken</code>: <code>i</code> es letra → <code>leerPalabra</code></td><td>—</td></tr>
+  <tr><td>2</td><td>0→2</td><td>consume <code>i</code> y <code>f</code>; el espacio no es letra ni dígito, para. <code>buscar("if")</code> → reservada</td><td><b>PR_IF "if"</b> (col 1)</td></tr>
+  <tr><td>3</td><td>2→3</td><td><code>saltarEspacios</code> consume el espacio</td><td>—</td></tr>
+  <tr><td>4</td><td>3→4</td><td><code>t</code> es letra; consume <code>t</code>; <code>&gt;</code> no es letra, para. No es reservada → tabla de símbolos</td><td><b>ID "t"</b> (col 4)</td></tr>
+  <tr><td>5</td><td>4→6</td><td><code>&gt;</code> es inicio de operador; <code>avanzar()</code> da <code>&gt;</code>; <code>caracterActual()</code> es <code>=</code> → se consume</td><td><b>OP_REL "&gt;="</b> (col 5)</td></tr>
+  <tr><td>6</td><td>6→9</td><td><code>3</code> es dígito; consume <code>3</code> y <code>0</code>; no hay punto; <code>caracterActual()</code> es <code>C</code> → se consume</td><td><b>LIT_TEMP "30C"</b> (col 7)</td></tr>
+  <tr><td>7</td><td>9</td><td><code>seAcabo()</code> es verdadero → sale del ciclo</td><td><b>EOF</b> (col 10)</td></tr>
+</table>
+
+<h2>24.2 Un ejemplo con varios errores</h2>
+<pre class="diagrama">
+   1:  sensor temperature t @a1;
+   2:  if t != 25. { alert "hola\q"; } # fin
+   3:  /* sin cerrar
+</pre>
+<table>
+  <tr><th>Línea:col</th><th>Lexema</th><th>Resultado</th><th>Por qué</th></tr>
+  <tr><td>1:1</td><td><code>sensor</code></td><td>PR_SENSOR</td><td>palabra reservada</td></tr>
+  <tr><td>1:8</td><td><code>temperature</code></td><td>PR_TEMPERATURE</td><td>palabra reservada</td></tr>
+  <tr><td>1:20</td><td><code>t</code></td><td>ID</td><td>no es reservada</td></tr>
+  <tr><td>1:22</td><td><code>@</code></td><td><b>LEX-004</b></td><td>después de <code>@</code> viene <code>a</code> minúscula</td></tr>
+  <tr><td>1:23</td><td><code>a1</code></td><td>ID</td><td>letra seguida de dígito</td></tr>
+  <tr><td>1:25</td><td><code>;</code></td><td>PUNTO_COMA</td><td></td></tr>
+  <tr><td>2:1</td><td><code>if</code></td><td>PR_IF</td><td></td></tr>
+  <tr><td>2:4</td><td><code>t</code></td><td>ID</td><td>la tabla queda con <code>t</code> en líneas [1, 2]</td></tr>
+  <tr><td>2:6</td><td><code>!=</code></td><td>OP_REL</td><td><code>!</code> seguido de <code>=</code></td></tr>
+  <tr><td>2:9</td><td><code>25.</code></td><td><b>LEX-005</b></td><td>después del punto viene espacio</td></tr>
+  <tr><td>2:13</td><td><code>{</code></td><td>LLAVE_A</td><td></td></tr>
+  <tr><td>2:15</td><td><code>alert</code></td><td>PR_ALERT</td><td></td></tr>
+  <tr><td>2:21</td><td><code>"hola\q"</code></td><td>LIT_TEXTO</td><td>la cadena sí se entrega…</td></tr>
+  <tr><td>2:26</td><td><code>\q</code></td><td><b>LEX-006</b></td><td>…pero el escape se reporta (apunta a la <code>\</code>)</td></tr>
+  <tr><td>2:29</td><td><code>;</code></td><td>PUNTO_COMA</td><td></td></tr>
+  <tr><td>2:31</td><td><code>}</code></td><td>LLAVE_C</td><td></td></tr>
+  <tr><td>2:33</td><td><code>#</code></td><td><b>LEX-001</b></td><td>ningún autómata empieza con <code>#</code></td></tr>
+  <tr><td>2:35</td><td><code>fin</code></td><td>ID</td><td></td></tr>
+  <tr><td>3:1</td><td><code>/* sin cerrar</code></td><td><b>LEX-007</b></td><td>se acaba el archivo sin <code>*/</code></td></tr>
+  <tr><td>3:14</td><td></td><td>EOF</td><td></td></tr>
+</table>
+<p>Cinco errores distintos en una sola pasada, y aun así se reconocieron todos los tokens válidos. Eso es la
+recuperación de errores en acción.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">25. Preguntas típicas de la exposición</h1>
+
+<div class="pregunta"><b>¿Qué hace <code>avanzar()</code>?</b> Devuelve el carácter actual, mueve el cursor uno a la derecha
+y actualiza línea y columna (si era <code>\n</code>, pasa a la siguiente línea y la columna vuelve a 1). Es el único método
+que mueve el cursor.</div>
+
+<div class="pregunta"><b>¿Qué diferencia hay entre <code>caracterActual()</code> y <code>avanzar()</code>?</b> Los dos
+devuelven el carácter actual, pero <code>caracterActual()</code> <b>solo mira</b> y <code>avanzar()</code> <b>lo consume</b>
+(mueve el cursor).</div>
+
+<div class="pregunta"><b>¿Para qué sirve <code>mirar(n)</code>?</b> Para ver caracteres más adelante sin consumirlos. Así el
+lexer decide antes de avanzar y nunca necesita regresar el cursor (el retroceso del autómata).</div>
+
+<div class="pregunta"><b>¿Qué hace <code>seAcabo()</code>?</b> Dice si el cursor ya pasó el último carácter
+(<code>posicion &gt;= codigo.length()</code>). Es el freno de todos los ciclos.</div>
+
+<div class="pregunta"><b>¿Por qué <code>'\0'</code>?</b> Es un centinela que nunca coincide con nada. Así se puede mirar más
+allá del final sin que el programa truene.</div>
+
+<div class="pregunta"><b>¿Qué son las clases de caracteres?</b> Funciones que dicen si un carácter pertenece a un grupo
+(letra, dígito, mayúscula, espacio, operador, delimitador). Son el alfabeto agrupado de los autómatas: las etiquetas L, D
+y M de los diagramas.</div>
+
+<div class="pregunta"><b>¿Cuándo sale LEX-007?</b> Cuando se abre un comentario <code>/*</code> y se acaba el archivo sin
+encontrar <code>*/</code>. Se reporta en la línea y columna donde se abrió.</div>
+
+<div class="pregunta"><b>¿Por qué el lexer no se detiene en el primer error?</b> Porque anota el error, descarta lo que leyó
+mal y sigue. Así el usuario ve todos los errores de una vez.</div>
+
+<div class="pregunta"><b>¿Dónde están los estados del autómata en el código?</b> Cada método <code>leerXxx()</code> es un
+autómata. El estado actual es <b>la línea de código en la que va</b>: los comentarios <code>// q119 → q120</code> marcan las
+transiciones. Los ciclos <code>while</code> son los estados con bucle (↺).</div>
+
+<div class="pregunta"><b>¿Cómo sabe si una palabra es reservada?</b> Lee la palabra completa y la busca con
+<code>PalabrasReservadas.buscar()</code>, que recorre <code>TipoToken</code>. Si la encuentra es reservada; si no, es ID y va a
+la tabla de símbolos.</div>
+
+<div class="pregunta"><b>¿Qué es la coincidencia más larga?</b> Siempre se forma el token más largo posible: <code>&lt;=</code>
+en lugar de <code>&lt;</code> y <code>=</code>, <code>30C</code> en lugar de <code>30</code> y <code>C</code>.</div>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">26. Anexo: los 7 archivos completos</h1>
+<p>Código tal cual está en el proyecto, con sus números de línea.</p>
+<h2>Lexer.java</h2>
+<!--FULL lexer/Lexer.java-->
+<h2>TipoToken.java</h2>
+<!--FULL lexer/TipoToken.java-->
+<h2>PalabrasReservadas.java</h2>
+<!--FULL lexer/PalabrasReservadas.java-->
+<h2>Token.java</h2>
+<!--FULL lexer/Token.java-->
+<h2>Simbolo.java</h2>
+<!--FULL lexer/Simbolo.java-->
+<h2>ErrorLexico.java</h2>
+<!--FULL lexer/ErrorLexico.java-->
+<h2>ResultadoLexico.java</h2>
+<!--FULL lexer/ResultadoLexico.java-->

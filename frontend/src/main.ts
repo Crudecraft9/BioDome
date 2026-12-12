@@ -19,7 +19,7 @@ import './style.css';
 import { analizarCodigo, obtenerPalabrasReservadas, ResultadoAnalisis, Token } from './api';
 import { iniciarEditor, irALinea, obtenerCodigo, ponerCodigo, repintar } from './editor';
 import { ponerPalabrasReservadas } from './resaltado';
-import { iniciarPestanas, mostrarArbol, mostrarErrores, mostrarPalabrasReservadas, mostrarSimbolos, mostrarTokens } from './tablas';
+import { iniciarPestanas, mostrarArbol, mostrarDerivacion, mostrarErrores, mostrarPalabrasReservadas, mostrarSimbolos, mostrarTokens } from './tablas';
 
 /** Programa que aparece en el editor al abrir el IDE. */
 const CODIGO_DE_EJEMPLO = `dome Tropical01 {
@@ -78,8 +78,13 @@ function mostrarResultado(resultado: ResultadoAnalisis): void {
   mostrarTokens(tokens, function (token) {
     irALinea(token.linea, token.columna);
   });
-  mostrarSimbolos(lexico.simbolos, sintactico.declaraciones);
-  mostrarArbol(sintactico.arbol, function (nodo) {
+  mostrarSimbolos(lexico.simbolos, sintactico.declaraciones, function (simbolo) {
+    irALinea(simbolo.linea, simbolo.columna);
+  });
+  mostrarArbol('arbol', sintactico.arbol, function (nodo) {
+    irALinea(nodo.linea, nodo.columna);
+  });
+  mostrarDerivacion(sintactico.derivacion, function (nodo) {
     irALinea(nodo.linea, nodo.columna);
   });
   mostrarErrores(lexico.errores, sintactico.errores, function (error) {

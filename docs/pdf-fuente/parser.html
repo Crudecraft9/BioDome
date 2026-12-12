@@ -1,0 +1,726 @@
+<div class="portada">
+  <div class="titulo">Analizador Sintáctico de BioDome</div>
+  <div class="sub">Explicación completa del código, línea por línea</div>
+  <div class="desc">
+    Qué hace cada archivo y cada método del paquete <code>bdl.parser</code>, en qué línea está cada cosa,
+    qué se usó y <b>por qué</b> se hizo así.<br><br>
+    Todos los fragmentos de código de este documento se copian automáticamente de los archivos
+    <code>.java</code> reales, así que los números de línea coinciden con el código.<br><br>
+    Ruta base de todos los archivos: <code>backend/src/main/java/bdl/</code>
+  </div>
+</div>
+
+<h1>Índice</h1>
+<ol class="indice">
+  <li>Qué es el analizador sintáctico</li>
+  <li>Los archivos del paquete</li>
+  <li>La gramática de BDL</li>
+  <li>Descenso recursivo y LL(1)</li>
+  <li>Las piezas de datos: Nodo, Declaracion, ErrorSintactico, ResultadoSintactico</li>
+  <li>Parser.java: variables, ErrorDeSintaxis y constructor</li>
+  <li>analizar(): la regla programa</li>
+  <li>dome(): cabecera y cuerpo</li>
+  <li>declaracion(): sensores y actuadores</li>
+  <li>every() y bloque()</li>
+  <li>instruccion() y sus cinco casos</li>
+  <li>Las condiciones y la precedencia</li>
+  <li>valor(): identificadores, números y el signo negativo</li>
+  <li>Los dos árboles: AST y árbol de derivación</li>
+  <li>Ayudantes: actual, es, avanzar, esperar</li>
+  <li>Errores sintácticos: cómo se reportan</li>
+  <li>Recuperación de errores: modo pánico</li>
+  <li>Catálogo de errores y dónde está cada uno</li>
+  <li>Ejemplo completo sin errores</li>
+  <li>Ejemplo con errores paso a paso</li>
+  <li>"¿Dónde se hace…?": respuestas rápidas</li>
+  <li>"¿Por qué…?": decisiones de diseño</li>
+  <li>Anexo: código completo con números de línea</li>
+</ol>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">1. Qué es el analizador sintáctico</h1>
+<p>El analizador sintáctico (en inglés <b>parser</b>) es la <b>segunda fase</b> del compilador. No lee caracteres: recibe la
+<b>lista de tokens</b> que entregó el lexer y revisa que vengan en un <b>orden que la gramática permite</b>. Si el orden es correcto,
+construye un <b>árbol</b> que muestra la estructura del programa.</p>
+<pre class="diagrama">
+   tokens (del lexer):   PR_SENSOR  PR_TEMPERATURE  ID  LIT_UBICACION  PUNTO_COMA
+   regla que se busca:   declaracion → sensor tipoSensor ID LIT_UBICACION ;          ✔ coincide
+</pre>
+<p>Si los tokens no coinciden con ninguna regla, el parser reporta un <b>error sintáctico</b>. Por ejemplo,
+<code>sensor temperature temp @A1</code> sin el <code>;</code>: todos los tokens están bien escritos (el lexer no se queja), pero falta uno que la regla exige.</p>
+
+<h2>Lexer vs parser</h2>
+<table>
+  <tr><th></th><th>Lexer (léxico)</th><th>Parser (sintáctico)</th></tr>
+  <tr><td>Entrada</td><td>texto, carácter por carácter</td><td>lista de tokens</td></tr>
+  <tr><td>Salida</td><td>lista de tokens</td><td>árbol sintáctico</td></tr>
+  <tr><td>Pregunta</td><td>¿qué palabra es esta?</td><td>¿las palabras están en un orden válido?</td></tr>
+  <tr><td>Modelo teórico</td><td>autómatas finitos / expresiones regulares</td><td>gramática libre de contexto</td></tr>
+  <tr><td>Errores</td><td>LEX-001 … LEX-007</td><td>SIN-001 … SIN-006</td></tr>
+</table>
+
+<h2>Dónde se llama</h2>
+<!--CODE api/Servidor.java 68 80-->
+<p>En <span class="ln">L. 74</span> de <code>Servidor.java</code> corre el lexer y en la <span class="ln">L. 77</span> sus tokens se le pasan al parser:
+<code>new Parser(lexico.tokens()).analizar()</code>. La <span class="ln">L. 79</span> devuelve los dos resultados juntos al IDE.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>2. Los archivos del paquete</h1>
+<p>Todo el analizador sintáctico vive en <code>parser/</code> (paquete Java <code>bdl.parser</code>):</p>
+<table>
+  <tr><th>Archivo</th><th>Líneas</th><th>Qué es</th><th>Para qué sirve</th></tr>
+  <tr><td><code>Parser.java</code></td><td>632</td><td>clase</td><td>El analizador: un método por cada regla de la gramática.</td></tr>
+  <tr><td><code>Nodo.java</code></td><td>46</td><td>record</td><td>Un nodo del árbol (los dos árboles usan el mismo tipo de nodo).</td></tr>
+  <tr><td><code>Declaracion.java</code></td><td>19</td><td>record</td><td>Lo que se aprende de cada declaración: nombre, categoría, tipo, ubicación.</td></tr>
+  <tr><td><code>ErrorSintactico.java</code></td><td>22</td><td>record</td><td>Un error sintáctico: código, mensaje, línea y columna.</td></tr>
+  <tr><td><code>ResultadoSintactico.java</code></td><td>21</td><td>record</td><td>La "caja" con los dos árboles, los errores y las declaraciones.</td></tr>
+</table>
+<p>El parser usa dos cosas del paquete del lexer (<code>Parser.java</code> <span class="ln">L. 3–4</span>): <code>Token</code> y <code>TipoToken</code>.
+Es lo único que comparten: <b>el parser trabaja con tokens, nunca con caracteres</b>.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>3. La gramática de BDL</h1>
+<p>La gramática está escrita en el comentario de arriba de <code>Parser.java</code> (líneas 18–34) y explicada en docs/14 §2:</p>
+<!--CODE parser/Parser.java 18 34-->
+
+<h2>Cómo se lee</h2>
+<ul>
+  <li><code>→</code> significa "se forma con".</li>
+  <li><code>|</code> separa alternativas: una cosa <b>o</b> la otra.</li>
+  <li><code>*</code> significa "cero o más veces"; <code>{ … }</code> en <code>condicion</code> y <code>termino</code> también significa "se repite".</li>
+  <li><code>[ … ]</code> significa "opcional": puede venir o no.</li>
+  <li>Las palabras en minúscula como <code>declaracion</code> son <b>no terminales</b> (otras reglas). Los tokens como <code>ID</code>, <code>;</code> o <code>sensor</code>
+  son <b>terminales</b>.</li>
+</ul>
+
+<h2>Cada regla y su método</h2>
+<table>
+  <tr><th>Regla</th><th>En palabras</th><th>Método</th><th>Líneas</th></tr>
+  <tr><td><code>programa</code></td><td>un dome y luego el fin del archivo</td><td><code>analizar()</code></td><td class="ln">108–135</td></tr>
+  <tr><td>(parte de <code>programa</code>)</td><td><code>dome Nombre {</code> declaraciones, luego bloques every, <code>}</code></td><td><code>dome()</code></td><td class="ln">141–185</td></tr>
+  <tr><td><code>declaracion</code></td><td>sensor o actuador, con tipo, nombre, ubicación y <code>;</code></td><td><code>declaracion()</code></td><td class="ln">192–222</td></tr>
+  <tr><td><code>every</code></td><td><code>every</code>, un tiempo y un bloque</td><td><code>every()</code></td><td class="ln">228–244</td></tr>
+  <tr><td><code>bloque</code></td><td>llaves con instrucciones adentro</td><td><code>bloque()</code></td><td class="ln">251–266</td></tr>
+  <tr><td><code>instruccion</code></td><td>if, activate, deactivate, alert o log</td><td><code>instruccion()</code></td><td class="ln">273–292</td></tr>
+  <tr><td>alternativa <code>if</code></td><td><code>if ( condicion ) bloque [else bloque]</code></td><td><code>si()</code></td><td class="ln">295–324</td></tr>
+  <tr><td>alternativa <code>activate</code></td><td><code>activate ID [-&gt; tiempo] ;</code></td><td><code>activar()</code></td><td class="ln">327–341</td></tr>
+  <tr><td>alternativa <code>deactivate</code></td><td><code>deactivate ID ;</code></td><td><code>desactivar()</code></td><td class="ln">344–349</td></tr>
+  <tr><td>alternativas <code>alert</code> / <code>log</code></td><td>la palabra, un texto y <code>;</code></td><td><code>mensaje()</code></td><td class="ln">352–357</td></tr>
+  <tr><td><code>condicion</code></td><td>términos unidos con <code>or</code></td><td><code>condicion()</code></td><td class="ln">368–381</td></tr>
+  <tr><td><code>termino</code></td><td>factores unidos con <code>and</code></td><td><code>termino()</code></td><td class="ln">384–397</td></tr>
+  <tr><td><code>factor</code></td><td>not, paréntesis, true/false o una comparación</td><td><code>factor()</code></td><td class="ln">400–419</td></tr>
+  <tr><td><code>comparacion</code></td><td>valor, operador relacional, valor</td><td><code>comparacion()</code></td><td class="ln">422–436</td></tr>
+  <tr><td><code>valor</code></td><td>un ID o un número (con <code>-</code> opcional)</td><td><code>valor()</code></td><td class="ln">443–471</td></tr>
+</table>
+
+<h2>Decisiones de la gramática (docs/14 y docs/08)</h2>
+<ol>
+  <li><b>Precedencia <code>not</code> &gt; <code>and</code> &gt; <code>or</code></b>, que sale del orden de las reglas (capítulo 12).</li>
+  <li><b>El signo negativo se resuelve aquí</b>, en <code>valor</code> (capítulo 13).</li>
+  <li><b><code>LIT_TIEMPO</code> no se compara</b>: el tiempo solo va en <code>every 10min</code> y en <code>-&gt; 5min</code>.</li>
+  <li><b><code>=</code>, <code>+</code>, <code>*</code>, <code>/</code> y <code>,</code> no aparecen en ninguna regla</b>: BDL no tiene variables ni cuentas.</li>
+  <li><b>No hay <code>else if</code></b>: se pone un <code>if</code> dentro del bloque del <code>else</code>.</li>
+  <li><b>La ubicación es obligatoria</b> en sensores y actuadores.</li>
+  <li><b>Las declaraciones van antes de los <code>every</code></b>.</li>
+</ol>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>4. Descenso recursivo y LL(1)</h1>
+<!--CODE parser/Parser.java 36 46-->
+<h2>Descenso recursivo</h2>
+<p>Es la técnica que se usó: <b>cada regla de la gramática es un método con el mismo nombre</b>. Cuando una regla usa otra regla, el método llama al otro
+método. Por ejemplo, la regla <code>every → every LIT_TIEMPO bloque</code> se programa así:</p>
+<!--CODE parser/Parser.java 228 244-->
+<p>Se lee casi igual que la regla: toma <code>every</code> (<span class="ln">L. 230</span>), espera un <code>LIT_TIEMPO</code>
+(<span class="ln">L. 234</span>) y llama a <code>bloque</code> (<span class="ln">L. 241</span>). Por eso se dice que <b>leer el código es leer la gramática</b>.</p>
+<p>Se llama <b>descenso</b> porque empieza por la regla de arriba (<code>programa</code>) y baja hacia las reglas más pequeñas (<code>valor</code>), y
+<b>recursivo</b> porque algunas reglas se llaman a sí mismas: <code>factor → not factor</code> (<span class="ln">L. 406</span>) o
+<code>factor → ( condicion )</code>, que vuelve a llamar a <code>condicion</code> (<span class="ln">L. 409</span>).</p>
+<p>Es un parser <b>descendente</b> (construye el árbol de la raíz hacia las hojas), a diferencia de los <b>ascendentes</b> (LR, LALR) que construyen de las hojas a la raíz.</p>
+
+<h2>LL(1)</h2>
+<p><b>LL(1)</b> significa: lee de <b>L</b>eft a derecha, construye la derivación más a la <b>L</b>eft (izquierda), mirando <b>1</b> token de anticipación.
+Para decidir qué alternativa usar, al parser le basta con ver el <b>token actual</b>. Cada alternativa empieza con un token distinto (su conjunto
+<b>PRIMERO</b>):</p>
+<table>
+  <tr><th>Regla</th><th>Alternativa</th><th>PRIMERO</th><th>Dónde se decide</th></tr>
+  <tr><td><code>declaracion</code></td><td>sensor… / actuator…</td><td><code>sensor</code> / <code>actuator</code></td><td class="ln">L. 165, 195</td></tr>
+  <tr><td><code>instruccion</code></td><td>if / activate / deactivate / alert / log</td><td>cada una su palabra</td><td class="ln">L. 276–289</td></tr>
+  <tr><td><code>factor</code></td><td>not / ( / true / false / comparación</td><td><code>not</code> / <code>(</code> / <code>true</code> / <code>false</code> / ID, <code>-</code> o número</td><td class="ln">L. 403–416</td></tr>
+  <tr><td><code>valor</code></td><td>ID / [-] número</td><td>ID / <code>-</code> o número</td><td class="ln">L. 445–456</td></tr>
+</table>
+<p>Como ningún token se repite entre alternativas de la misma regla, el parser <b>nunca tiene que adivinar ni regresar</b> (no hay <i>backtracking</i>).</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>5. Las piezas de datos</h1>
+
+<h2>5.1 Nodo.java — un nodo del árbol</h2>
+<!--CODE parser/Nodo.java 29 46-->
+<table>
+  <tr><th>Campo</th><th>Qué guarda</th><th>Ejemplo</th></tr>
+  <tr><td><code>tipo</code></td><td>Qué es el nodo.</td><td><code>"sensor"</code>, <code>"if"</code>, <code>"comparación"</code>, <code>"declaracion"</code></td></tr>
+  <tr><td><code>valor</code></td><td>El dato importante, o <code>""</code>.</td><td><code>"temp"</code>, <code>"&gt;"</code>, <code>"30C"</code></td></tr>
+  <tr><td><code>linea</code>, <code>columna</code></td><td>Dónde está en el código. Al darle clic en el IDE, el editor salta ahí.</td><td><code>3</code>, <code>5</code></td></tr>
+  <tr><td><code>hijos</code></td><td>Los nodos que están <b>dentro</b> de este.</td><td>lista de <code>Nodo</code></td></tr>
+</table>
+<ul>
+  <li><span class="ln">L. 38–40</span> — un constructor extra para crear un nodo a partir de un token: toma la línea y columna del token y empieza sin hijos. Es el
+  que se usa en todo el parser: <code>new Nodo("sensor", "temp", token)</code>.</li>
+  <li><span class="ln">L. 43–45</span> — <code>agregar(hijo)</code>: mete un nodo dentro de este, al final.</li>
+</ul>
+<div class="pregunta"><b>¿Por qué el parser devuelve un árbol y no una lista como el lexer?</b> Porque un programa tiene <b>partes dentro de otras
+partes</b>: un <code>activate</code> está dentro de un <code>if</code>, que está dentro de un <code>every</code>, que está dentro del <code>dome</code>. Una lista
+no puede mostrar eso; un árbol sí.</div>
+<div class="ojo">El record es inmutable, pero su lista <code>hijos</code> es un <code>ArrayList</code>: la lista no se puede cambiar por otra, pero sí se le pueden
+agregar elementos. Por eso <code>agregar()</code> funciona.</div>
+
+<h2>5.2 Declaracion.java</h2>
+<!--CODE parser/Declaracion.java 13 19-->
+<p>Cada vez que el parser lee una declaración guarda lo que aprendió. Esto <b>completa la tabla de símbolos</b> con las columnas que el lexer no podía
+saber: el lexer solo veía la palabra <code>temp</code>; el parser sabe que es un <b>sensor</b> de tipo <b>temperature</b> en <b>@A1</b>. El IDE junta las dos
+tablas por el nombre.</p>
+
+<h2>5.3 ErrorSintactico.java</h2>
+<!--CODE parser/ErrorSintactico.java 17 22-->
+<p>Igual que el error léxico: código (<code>SIN-001</code> … <code>SIN-006</code>), mensaje, y línea y columna <b>del token donde se notó el error</b>.</p>
+
+<h2>5.4 ResultadoSintactico.java</h2>
+<!--CODE parser/ResultadoSintactico.java 16 21-->
+<ul>
+  <li><code>arbol</code> — el AST (árbol sintáctico abstracto). Siempre se entrega, aunque haya errores.</li>
+  <li><code>derivacion</code> — el árbol de derivación. Es <code>null</code> si hubo errores (capítulo 7).</li>
+  <li><code>errores</code> y <code>declaraciones</code> — las dos listas.</li>
+</ul>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>6. Parser.java: variables, ErrorDeSintaxis y constructor</h1>
+<!--CODE parser/Parser.java 67 100-->
+<h2>Variables</h2>
+<table>
+  <tr><th>Variable</th><th>Línea</th><th>Para qué</th></tr>
+  <tr><td><code>tokens</code></td><td class="ln">71</td><td>La lista que entregó el lexer. Siempre termina en EOF.</td></tr>
+  <tr><td><code>posicion</code></td><td class="ln">72</td><td>El <b>cursor</b>: índice del token que toca revisar. Igual que en el lexer, pero ahora recorre tokens, no caracteres.</td></tr>
+  <tr><td><code>errores</code></td><td class="ln">76</td><td>Los errores sintácticos encontrados.</td></tr>
+  <tr><td><code>declaraciones</code></td><td class="ln">77</td><td>Lo aprendido de cada dome, sensor y actuador.</td></tr>
+  <tr><td><code>pilaDeReglas</code></td><td class="ln">83</td><td>La pila con las reglas que se están leyendo, para armar el árbol de derivación (capítulo 14).</td></tr>
+</table>
+
+<h2>ErrorDeSintaxis (líneas 90–91)</h2>
+<p>Es una <b>excepción</b> propia, vacía. No lleva el mensaje: el error ya se anotó en la lista <b>antes</b> de lanzarla. Sirve solo como "aviso" para
+<b>salir de golpe</b> de todos los métodos anidados hasta el lugar donde se hace la recuperación.</p>
+<div class="pregunta"><b>¿Por qué usar una excepción?</b> Imaginen un error dentro de <code>valor()</code>, que está dentro de <code>comparacion()</code>,
+dentro de <code>factor()</code>, <code>termino()</code>, <code>condicion()</code>, <code>si()</code> e <code>instruccion()</code>. Sin excepción, cada uno de esos siete
+métodos tendría que revisar "¿hubo error? entonces yo también me salgo". Con <code>throw</code>, Java salta directo hasta el <code>catch</code> del
+<code>bloque()</code> (<span class="ln">L. 259</span>) o del <code>dome()</code> (<span class="ln">L. 177</span>), donde está la recuperación.
+Hereda de <code>RuntimeException</code> para no tener que declarar <code>throws</code> en cada método.</div>
+
+<h2>El constructor (líneas 93–100)</h2>
+<ul>
+  <li><span class="ln">L. 94</span> — se hace una <b>copia</b> de la lista con <code>new ArrayList&lt;&gt;(tokens)</code>, para no modificar la lista del lexer.</li>
+  <li><span class="ln">L. 97–99</span> — si la lista viene vacía o no termina en EOF, se le agrega uno. El lexer siempre lo pone; esto es por seguridad
+  (por ejemplo, en las pruebas se le pueden pasar tokens hechos a mano).</li>
+</ul>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>7. analizar(): la regla programa</h1>
+<p>Regla: <code>programa → dome ID { declaracion* every* } EOF</code>. Es el único método público.</p>
+<!--CODE parser/Parser.java 107 135-->
+<ol>
+  <li><span class="ln">L. 109</span> — se crea la raíz del <b>AST</b>, de tipo <code>programa</code>.</li>
+  <li><span class="ln">L. 112–113</span> — se crea la raíz del <b>árbol de derivación</b> y se pone en la pila. Se queda ahí hasta el final, así todo lo que no
+  esté dentro de otra regla se cuelga de <code>programa</code>.</li>
+  <li><span class="ln">L. 115</span> — se lee el dome completo.</li>
+  <li><span class="ln">L. 116–119</span> — si <code>dome()</code> devolvió <code>null</code> es que ni siquiera hubo una <code>{</code>: no hay nada más que
+  revisar y se devuelve lo que haya.</li>
+  <li><span class="ln">L. 120</span> — el dome se agrega como hijo del programa.</li>
+  <li><span class="ln">L. 123–127</span> — después de la <code>}</code> del dome <b>solo</b> puede venir el fin del archivo. Si viene, se agrega como última hoja
+  del árbol de derivación (<span class="ln">L. 124</span>); si viene otra cosa, es <b>SIN-005</b> (<span class="ln">L. 126</span>).</li>
+  <li><span class="ln">L. 131–133</span> — si hubo cualquier error, el árbol de derivación se descarta (<code>null</code>).</li>
+  <li><span class="ln">L. 134</span> — se devuelve todo en un <code>ResultadoSintactico</code>.</li>
+</ol>
+<div class="pregunta"><b>¿Por qué no se entrega el árbol de derivación cuando hay errores?</b> Porque un árbol de derivación <b>demuestra</b> que el programa
+se puede formar con la gramática. Si hay errores, el programa <b>no</b> se puede derivar, y además al saltar tokens en la recuperación el árbol queda
+a medias. Mostrarlo sería mostrar una derivación que no existe. El AST sí se entrega, para que se vea lo que sí se pudo leer.</div>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>8. dome(): cabecera y cuerpo</h1>
+<!--CODE parser/Parser.java 141 185-->
+<h2>Parte 1: la cabecera <code>dome Nombre {</code> (líneas 144–158)</h2>
+<ul>
+  <li><span class="ln">L. 142</span> — se crea el nodo con nombre <code>"?"</code>, por si el nombre falta.</li>
+  <li><span class="ln">L. 146</span> — se espera la palabra <code>dome</code>.</li>
+  <li><span class="ln">L. 147–148</span> — se espera el nombre (un <code>ID</code>) y se rehace el nodo con el nombre real.</li>
+  <li><span class="ln">L. 149</span> — se anota el dome como declaración de categoría <code>"domo"</code>.</li>
+  <li><span class="ln">L. 150</span> — se espera la <code>{</code>.</li>
+  <li><span class="ln">L. 151–158</span> — <b>si algo de la cabecera falla</b>: se salta hasta encontrar una <code>{</code> (<span class="ln">L. 153</span>). Si no hay
+  ninguna, no hay cuerpo y se devuelve <code>null</code>. Si la hay, se consume y se sigue revisando el cuerpo. Así un error en la primera línea no impide
+  encontrar los errores del resto.</li>
+</ul>
+<h2>Parte 2: el cuerpo (líneas 160–180)</h2>
+<ul>
+  <li><span class="ln">L. 161</span> — <code>yaHuboEvery</code> recuerda si ya apareció algún <code>every</code>.</li>
+  <li><span class="ln">L. 162</span> — se repite hasta la <code>}</code> o el fin del archivo. Es el <code>declaracion* every*</code> de la regla.</li>
+  <li><span class="ln">L. 163</span> — se guarda dónde empezó esta vuelta, para la recuperación.</li>
+  <li><span class="ln">L. 165–170</span> — si viene <code>sensor</code> o <code>actuator</code>: es una declaración. Si ya hubo un <code>every</code>, se reporta
+  <b>SIN-006</b> (<span class="ln">L. 168</span>), pero la declaración se revisa igual (no se lanza la excepción).</li>
+  <li><span class="ln">L. 171–173</span> — si viene <code>every</code>: se marca y se lee el bloque.</li>
+  <li><span class="ln">L. 174–176</span> — cualquier otra cosa: <b>SIN-003</b>.</li>
+  <li><span class="ln">L. 177–179</span> — si algo falló, se recupera con <b>modo pánico</b> y se sigue con la siguiente vuelta.</li>
+</ul>
+<h2>Parte 3: la llave que cierra (líneas 183–184)</h2>
+<p><code>cerrarBloque()</code> espera la <code>}</code>. Si falta, reporta SIN-001 pero el dome se devuelve igual.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>9. declaracion(): sensores y actuadores</h1>
+<p>Regla: <code>declaracion → sensor tipoSensor ID LIT_UBICACION ; | actuator tipoActuador ID LIT_UBICACION ;</code></p>
+<!--CODE parser/Parser.java 192 222-->
+<ol>
+  <li><span class="ln">L. 193</span> — <code>abrir("declaracion")</code>: empieza la regla en el árbol de derivación.</li>
+  <li><span class="ln">L. 194</span> — se toma <code>sensor</code> o <code>actuator</code>. No hace falta revisarlo: <code>dome()</code> solo llama aquí si es uno de
+  los dos (<span class="ln">L. 165</span>).</li>
+  <li><span class="ln">L. 195</span> — <code>esSensor</code> dice cuál de las dos alternativas es.</li>
+  <li><span class="ln">L. 198–203</span> — el tipo depende de la alternativa: un sensor necesita <code>temperature</code>, <code>humidity</code>, <code>soil</code>,
+  <code>light</code> o <code>co2</code>; un actuador necesita <code>irrigation</code>, <code>ventilation</code> o <code>lighting</code>. Si no es válido: <b>SIN-002</b>.
+  Así, <code>sensor irrigation x @A1;</code> es error: <code>irrigation</code> es palabra reservada, pero no es tipo de sensor.</li>
+  <li><span class="ln">L. 204–206</span> — el tipo se guarda bajo su propia regla (<code>tipoSensor</code> o <code>tipoActuador</code>) en el árbol de derivación.</li>
+  <li><span class="ln">L. 208</span> — se espera el nombre (<code>ID</code>).</li>
+  <li><span class="ln">L. 209</span> — se espera la ubicación (<code>LIT_UBICACION</code>).</li>
+  <li><span class="ln">L. 212–213</span> — se anota la declaración: nombre, categoría, tipo, ubicación y línea.</li>
+  <li><span class="ln">L. 215</span> — se espera el <code>;</code>.</li>
+  <li><span class="ln">L. 216</span> — <code>cerrar()</code>: termina la regla.</li>
+  <li><span class="ln">L. 218–221</span> — se arma el nodo del AST: <code>sensor temp</code> con dos hijos, <code>tipo</code> y <code>ubicación</code>.</li>
+</ol>
+<div class="pregunta"><b>¿Por qué la declaración se anota antes del <code>;</code>?</b> Si el único error es que falta el <code>;</code>, el sensor sí quedó
+bien declarado (tiene tipo, nombre y ubicación). Anotándolo antes (<span class="ln">L. 211</span>), aparece en la tabla de símbolos aunque falte el punto y coma.</div>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>10. every() y bloque()</h1>
+<h2>every() — <code>every → every LIT_TIEMPO bloque</code></h2>
+<!--CODE parser/Parser.java 228 244-->
+<ul>
+  <li><span class="ln">L. 230–231</span> — se toma <code>every</code> y se crea el nodo con <code>"?"</code> por si falta el tiempo.</li>
+  <li><span class="ln">L. 234–235</span> — se espera un <code>LIT_TIEMPO</code> (como <code>10min</code>) y se pone en el nodo.</li>
+  <li><span class="ln">L. 236–239</span> — si falta el tiempo, se reporta y se salta hasta la <code>{</code>, para <b>revisar el bloque de todas formas</b>.</li>
+  <li><span class="ln">L. 241</span> — se lee el bloque; sus instrucciones quedan como hijos del nodo <code>every</code>.</li>
+</ul>
+<h2>bloque() — <code>bloque → { instruccion* }</code></h2>
+<!--CODE parser/Parser.java 251 266-->
+<ul>
+  <li><span class="ln">L. 251</span> — recibe el nodo <b>padre</b>: las instrucciones se meten directo en él. Así <code>bloque</code> no aparece en el AST (no aporta
+  información), pero sí en el árbol de derivación (<span class="ln">L. 252</span>).</li>
+  <li><span class="ln">L. 253</span> — se espera la <code>{</code>.</li>
+  <li><span class="ln">L. 255</span> — se repite hasta la <code>}</code> o el fin del archivo (el <code>*</code> de la regla).</li>
+  <li><span class="ln">L. 256–261</span> — cada instrucción en su propio <code>try</code>: si una falla, se recupera con modo pánico y se sigue con la siguiente.
+  Por eso se encuentra <b>un error por instrucción</b>.</li>
+  <li><span class="ln">L. 264</span> — se espera la <code>}</code>.</li>
+</ul>
+<p>Es el mismo método para el bloque de <code>every</code>, el de <code>if</code> y el de <code>else</code>: la regla <code>bloque</code> es una sola.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>11. instruccion() y sus cinco casos</h1>
+<!--CODE parser/Parser.java 273 292-->
+<p>Aquí se ve el <b>LL(1)</b> en acción: <b>el token actual decide</b> qué alternativa usar.</p>
+<table>
+  <tr><th>Si el token es…</th><th>Línea</th><th>Se llama a…</th></tr>
+  <tr><td><code>if</code></td><td class="ln">276–277</td><td><code>si()</code></td></tr>
+  <tr><td><code>activate</code></td><td class="ln">278–279</td><td><code>activar()</code></td></tr>
+  <tr><td><code>deactivate</code></td><td class="ln">280–281</td><td><code>desactivar()</code></td></tr>
+  <tr><td><code>alert</code> o <code>log</code></td><td class="ln">282–283</td><td><code>mensaje()</code></td></tr>
+  <tr><td><code>else</code></td><td class="ln">284–286</td><td>error SIN-003: un <code>else</code> sin su <code>if</code></td></tr>
+  <tr><td>otra cosa</td><td class="ln">287–288</td><td>error SIN-003: se esperaba una instrucción</td></tr>
+</table>
+<p>El caso del <code>else</code> suelto tiene su propio mensaje porque es un error común: poner algo entre la <code>}</code> del <code>if</code> y el <code>else</code>.</p>
+
+<h2>si() — <code>if ( condicion ) bloque [ else bloque ]</code></h2>
+<!--CODE parser/Parser.java 294 324-->
+<ul>
+  <li>Se llama <code>si()</code> porque <code>if</code> es palabra reservada de Java y no se puede usar como nombre de método.</li>
+  <li><span class="ln">L. 302–304</span> — <code>(</code>, la condición y <code>)</code>. La condición se mete en un nodo <code>condición</code>.</li>
+  <li><span class="ln">L. 305–308</span> — si la condición está mal, se salta hasta la <code>{</code> y el bloque se revisa igual.</li>
+  <li><span class="ln">L. 312–314</span> — el bloque de "entonces" se guarda en un nodo <code>entonces</code>.</li>
+  <li><span class="ln">L. 317–322</span> — el <code>else</code> es <b>opcional</b> (los corchetes <code>[ ]</code> de la regla): solo se revisa <b>si viene</b>. Su
+  bloque va en un nodo <code>sino</code>.</li>
+</ul>
+
+<h2>activar(), desactivar() y mensaje()</h2>
+<!--CODE parser/Parser.java 326 357-->
+<ul>
+  <li><b>activar</b> (<span class="ln">L. 327–341</span>): <code>activate</code>, el nombre del actuador, y si viene la flecha <code>-&gt;</code>
+  (<span class="ln">L. 333</span>) un tiempo obligatorio después de ella. Al final, <code>;</code>. Ejemplo: <code>activate riego -&gt; 5min;</code></li>
+  <li><b>desactivar</b> (<span class="ln">L. 344–349</span>): <code>deactivate</code>, un nombre y <code>;</code>.</li>
+  <li><b>mensaje</b> (<span class="ln">L. 352–357</span>): sirve para <code>alert</code> y para <code>log</code>, porque las dos reglas tienen la misma forma:
+  la palabra, un texto entre comillas y <code>;</code>. El nodo toma el nombre de la palabra que vino (<span class="ln">L. 356</span>).</li>
+</ul>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>12. Las condiciones y la precedencia</h1>
+<!--CODE parser/Parser.java 359 365-->
+<p>La precedencia (<code>not</code> antes que <code>and</code>, y <code>and</code> antes que <code>or</code>) <b>no se programa con un <code>if</code></b>: sale sola del
+<b>orden en que se llaman las reglas</b>.</p>
+<pre class="diagrama">
+   condicion   (or)    llama a ──►   termino   (and)    llama a ──►   factor   (not, paréntesis)
+   nivel más débil                                                    nivel más fuerte
+</pre>
+<p>La regla que está <b>más abajo</b> se termina de leer primero, así que se agrupa primero. Ejemplo:</p>
+<pre class="diagrama">
+   a > 1 or b > 2 and c > 3     se lee como     a > 1 or (b > 2 and c > 3)
+
+                 or
+               /    \
+        a > 1         and
+                    /     \
+               b > 2       c > 3
+</pre>
+
+<h2>condicion() y termino()</h2>
+<!--CODE parser/Parser.java 367 397-->
+<ul>
+  <li><span class="ln">L. 370</span> — se lee el primer término.</li>
+  <li><span class="ln">L. 371</span> — <b>mientras</b> venga un <code>or</code>, se toma (<span class="ln">L. 372</span>) y se lee otro término (<span class="ln">L. 373</span>).</li>
+  <li><span class="ln">L. 374–377</span> — se crea un nodo <code>or</code> con lo que había a la izquierda y el término nuevo a la derecha, y ese nodo pasa a ser la nueva
+  izquierda. Así <code>a or b or c</code> queda como <code>((a or b) or c)</code>: <b>asociatividad por la izquierda</b>.</li>
+  <li><code>termino()</code> (<span class="ln">L. 384–397</span>) es idéntico, pero con <code>and</code> y llamando a <code>factor()</code>.</li>
+</ul>
+<div class="pregunta"><b>¿Por qué un <code>while</code> y no recursión?</b> La regla está escrita como <code>termino { or termino }</code>: las llaves significan "se repite",
+y eso es un ciclo. Si se escribiera <code>condicion → condicion or termino</code>, sería <b>recursiva por la izquierda</b>, y en descenso recursivo
+<code>condicion()</code> se llamaría a sí misma sin avanzar, para siempre. El ciclo evita ese problema.</div>
+
+<h2>factor()</h2>
+<!--CODE parser/Parser.java 399 419-->
+<ul>
+  <li><span class="ln">L. 403–406</span> — <code>not</code>: se toma y se lee <b>otro factor</b> (recursión). Así funciona <code>not not x &gt; 1</code>.</li>
+  <li><span class="ln">L. 407–410</span> — <code>(</code>: se lee una <b>condición completa</b> adentro y luego se espera <code>)</code>. Aquí los paréntesis cambian la
+  precedencia: <code>(a or b) and c</code>. Los paréntesis no se guardan en el AST, porque la forma del árbol ya dice qué va primero
+  (<span class="ln">L. 409</span>).</li>
+  <li><span class="ln">L. 411–413</span> — <code>true</code> o <code>false</code>: un nodo <code>booleano</code>.</li>
+  <li><span class="ln">L. 414–416</span> — cualquier otra cosa: debe ser una comparación.</li>
+</ul>
+
+<h2>comparacion() — <code>valor OP_REL valor</code></h2>
+<!--CODE parser/Parser.java 421 436-->
+<p>Se lee un valor (<span class="ln">L. 424</span>), se exige un operador relacional (<span class="ln">L. 425–427</span>, si no: <b>SIN-004</b>), se lee el otro valor
+(<span class="ln">L. 429</span>) y se arma un nodo <code>comparación</code> con el operador como valor y los dos lados como hijos.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>13. valor(): identificadores, números y el signo negativo</h1>
+<!--CODE parser/Parser.java 438 471-->
+<ul>
+  <li><span class="ln">L. 445–449</span> — si es un <code>ID</code> (el nombre de un sensor), se devuelve un nodo <code>ID</code>.</li>
+  <li><span class="ln">L. 451–454</span> — si es un <code>OP_ARIT</code> cuyo lexema es <code>-</code>, se toma como <b>signo</b>.</li>
+  <li><span class="ln">L. 456–465</span> — si viene un número: se lee bajo la regla <code>numero</code> del árbol de derivación. Si no hubo signo, el valor es el
+  lexema (<code>30C</code>); si hubo, se le pega el <code>-</code> (<code>-5C</code>, <span class="ln">L. 464</span>).</li>
+  <li><span class="ln">L. 467–470</span> — si no fue ni ID ni número: <b>SIN-004</b>, con un mensaje distinto si había un <code>-</code> suelto.</li>
+</ul>
+<div class="pregunta"><b>¿Dónde se resuelve el signo negativo?</b> Aquí, en las <span class="ln">L. 451–465</span>. El lexer entrega <code>-</code> y
+<code>5C</code> por separado porque no puede saber si el <code>-</code> es resta o signo. El parser sí lo sabe: en la regla <code>valor</code> solo puede ser
+signo. Esta fue una decisión del equipo (docs/08, 2026-12-04).</div>
+<p><code>esNumero()</code> (<span class="ln">L. 620–624</span>) acepta entero, real, temperatura, humedad, luz y CO<sub>2</sub>, pero <b>no</b>
+<code>LIT_TIEMPO</code>: <code>temp &gt; 5min</code> no tiene sentido y da SIN-004.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>14. Los dos árboles: AST y árbol de derivación</h1>
+<!--CODE parser/Parser.java 47 58-->
+<h2>AST (árbol sintáctico abstracto) — pestaña "Árbol"</h2>
+<p>Solo tiene <b>lo importante</b>. No guarda <code>;</code>, <code>{</code>, <code>(</code> ni las reglas intermedias. Cada método lo arma con
+<code>new Nodo(...)</code> y <code>.agregar(...)</code> y lo devuelve a quien lo llamó.</p>
+
+<h2>Árbol de derivación — pestaña "Derivación"</h2>
+<p>Muestra <b>qué regla de la gramática se usó</b> en cada parte. Los nodos internos son reglas (<code>declaracion</code>, <code>bloque</code>, <code>factor</code>…) y
+las hojas son <b>todos</b> los tokens, en orden. Si se leen las hojas de izquierda a derecha, sale el programa completo.</p>
+<p>Se arma con una <b>pila de reglas abiertas</b>:</p>
+<!--CODE parser/Parser.java 550 571-->
+<ul>
+  <li><span class="ln">L. 557–561</span> <code>abrir(regla)</code> — crea el nodo de la regla, lo cuelga de la regla que está arriba de la pila y lo pone arriba.</li>
+  <li><span class="ln">L. 564–566</span> <code>cerrar()</code> — quita la regla de arriba de la pila: terminó.</li>
+  <li><span class="ln">L. 569–571</span> <code>reglaActual()</code> — la regla de arriba de la pila.</li>
+  <li>Y en <code>avanzar()</code> (<span class="ln">L. 544</span>), cada token aceptado se cuelga como <b>hoja</b> de la regla actual.</li>
+</ul>
+<p>Cada método de regla empieza con <code>abrir("…")</code> y termina con <code>cerrar()</code>. Por ejemplo <code>declaracion()</code>: <code>abrir</code> en la
+<span class="ln">L. 193</span>, <code>cerrar</code> en la <span class="ln">L. 216</span>.</p>
+<div class="pregunta"><b>¿Por qué una pila?</b> Porque las reglas se abren y cierran en orden <b>anidado</b>: la última que se abrió es la primera que se cierra
+(como los paréntesis). Eso es exactamente una pila. La regla de arriba de la pila es siempre "la regla que se está leyendo ahora".</div>
+<div class="ojo">Si hay un error, el <code>throw</code> se salta los <code>cerrar()</code> pendientes y la pila queda desordenada (comentario de las
+<span class="ln">L. 552–553</span>). No importa: con errores el árbol de derivación no se entrega (<span class="ln">L. 131–133</span>).</div>
+
+<h2>Comparación con <code>sensor temperature temp @A1;</code></h2>
+<pre class="diagrama">
+   AST (Árbol)                          Árbol de derivación
+   ───────────────────                  ─────────────────────────────────
+   sensor  temp                         declaracion
+   ├─ tipo  temperature                 ├─ PR_SENSOR  sensor
+   └─ ubicación  @A1                    ├─ tipoSensor
+                                        │  └─ PR_TEMPERATURE  temperature
+                                        ├─ ID  temp
+                                        ├─ LIT_UBICACION  @A1
+                                        └─ PUNTO_COMA  ;
+</pre>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>15. Ayudantes: actual, es, avanzar, esperar</h1>
+<!--CODE parser/Parser.java 527 548-->
+<ul>
+  <li><span class="ln">L. 528–530</span> <code>actual()</code> — el token en el cursor. Es el "token de anticipación" del LL(1).</li>
+  <li><span class="ln">L. 533–535</span> <code>es(tipo)</code> — ¿el token actual es de este tipo? Es la pregunta que se hace en todos los <code>if</code> del parser.</li>
+  <li><span class="ln">L. 541–548</span> <code>avanzar()</code> — <b>acepta</b> el token actual: lo cuelga como hoja del árbol de derivación
+  (<span class="ln">L. 544</span>), mueve el cursor (<span class="ln">L. 545</span>) y lo devuelve. En EOF <b>no</b> avanza
+  (<span class="ln">L. 543</span>), así el cursor nunca se sale de la lista.</li>
+</ul>
+<!--CODE parser/Parser.java 573 582-->
+<p><code>esperar(tipo, queSeEsperaba)</code> es el ayudante más usado. Es la forma de decir "aquí la regla <b>exige</b> este token":</p>
+<ul>
+  <li><span class="ln">L. 578–580</span> — si el token actual es el esperado, se acepta y se devuelve.</li>
+  <li><span class="ln">L. 581</span> — si no, se anota <b>SIN-001</b> "Se esperaba X y llegó Y" y se lanza la excepción para abandonar la regla.</li>
+</ul>
+<p>El texto <code>queSeEsperaba</code> es lo que hace que los mensajes sean claros, por ejemplo: <i>"Se esperaba ';' al final de la declaración y llegó 'actuator'"</i>.</p>
+
+<h2>Funciones de pertenencia</h2>
+<!--CODE parser/Parser.java 609 631-->
+<p>Preguntan si un tipo de token pertenece a un grupo: tipos de sensor, tipos de actuador, números comparables, y palabras con las que empieza una
+instrucción (estas últimas son los "puntos seguros" del modo pánico).</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>16. Errores sintácticos: cómo se reportan</h1>
+<!--CODE parser/Parser.java 584 607-->
+<p>Hay tres niveles, uno usa al otro:</p>
+<ul>
+  <li><span class="ln">L. 585–588</span> <code>error()</code> — anota el error y <b>devuelve</b> la excepción para que el que lo llama haga
+  <code>throw error(...)</code>. Se usa cuando la regla debe abandonarse.</li>
+  <li><span class="ln">L. 591–593</span> <code>anotarEsperado()</code> — arma el mensaje "Se esperaba X y llegó Y".</li>
+  <li><span class="ln">L. 596–599</span> <code>reportar()</code> — agrega el <code>ErrorSintactico</code> con la línea y columna del <b>token actual</b> y el prefijo
+  "Error sintáctico: ". Todos los errores pasan por aquí.</li>
+  <li><span class="ln">L. 602–607</span> <code>describir()</code> — cómo se nombra el token en el mensaje: su lexema entre comillas, o "el fin del archivo" para EOF
+  (que tiene lexema vacío).</li>
+</ul>
+<p>Hay errores que se <b>anotan sin lanzar</b> la excepción, porque la regla puede seguir: SIN-006 (<span class="ln">L. 168</span>), SIN-005
+(<span class="ln">L. 126</span>) y la <code>}</code> faltante (<span class="ln">L. 519</span>).</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>17. Recuperación de errores: modo pánico</h1>
+<!--CODE parser/Parser.java 59 65-->
+<p>Cuando hay un error, el parser <b>no se detiene</b>. Usa la técnica clásica de <b>modo pánico</b>: se salta tokens hasta un punto donde sea seguro
+volver a empezar.</p>
+<!--CODE parser/Parser.java 477 521-->
+<h2>sincronizar() — líneas 483–500</h2>
+<ul>
+  <li><span class="ln">L. 486–488</span> — si la regla falló <b>sin consumir ningún token</b>, se salta uno. Si no, se volvería a intentar en el mismo token y se
+  fallaría para siempre (un ciclo infinito).</li>
+  <li><span class="ln">L. 490</span> — se avanza hasta el fin del archivo como máximo.</li>
+  <li><span class="ln">L. 491–494</span> — si llega un <code>;</code>: se consume y se para. La instrucción mala terminó ahí.</li>
+  <li><span class="ln">L. 495–497</span> — si llega una <code>}</code> o una palabra que <b>empieza</b> una instrucción o declaración: se para <b>sin</b> consumirla,
+  porque la necesita quien sigue (la <code>}</code> la cierra el bloque; el <code>if</code> lo lee la siguiente vuelta).</li>
+  <li><span class="ln">L. 498</span> — cualquier otro token se salta.</li>
+</ul>
+<h2>saltarHastaLlaveAbierta() — líneas 507–512</h2>
+<p>Se usa cuando falla la <b>cabecera</b> de un <code>dome</code>, <code>every</code> o <code>if</code>. Salta hasta la <code>{</code> de su bloque para no perderlo: así se
+revisan las instrucciones de adentro aunque la cabecera esté mal. Por si el bloque no existe, también para en <code>;</code>, <code>}</code> o fin de archivo.</p>
+<h2>cerrarBloque() — líneas 515–521</h2>
+<p>Si falta la <code>}</code> de un bloque, se reporta SIN-001 pero <b>no se lanza</b> la excepción: el bloque se queda en el árbol con lo que se pudo leer.</p>
+<div class="nota"><b>¿Dónde se atrapan los errores?</b> Solo en cinco lugares: en el ciclo del cuerpo del dome (<span class="ln">L. 177</span>), en el ciclo de
+<code>bloque()</code> (<span class="ln">L. 259</span>), en la cabecera del dome (<span class="ln">L. 151</span>) y en las cabeceras de <code>every</code>
+(<span class="ln">L. 236</span>) e <code>if</code> (<span class="ln">L. 305</span>). Por eso el parser encuentra, como mucho, <b>un error por instrucción</b>:
+al primer error, la instrucción se abandona entera.</div>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>18. Catálogo de errores y dónde está cada uno</h1>
+<table>
+  <tr><th>Código</th><th>Significado</th><th>Ejemplo</th><th>Dónde</th></tr>
+  <tr><td>SIN-001</td><td>Falta un símbolo que la regla exige</td><td><code>sensor temperature t @A1</code> (sin <code>;</code>)</td><td><code>esperar()</code> L. 581; <code>cerrarBloque()</code> L. 519</td></tr>
+  <tr><td>SIN-002</td><td>Tipo de sensor o actuador inválido</td><td><code>sensor irrigation t @A1;</code></td><td><code>declaracion()</code> L. 199 y 202</td></tr>
+  <tr><td>SIN-003</td><td>Algo que no es instrucción válida</td><td><code>riego = 5;</code>, un <code>else</code> suelto</td><td><code>dome()</code> L. 175; <code>instruccion()</code> L. 285 y 288</td></tr>
+  <tr><td>SIN-004</td><td>Condición mal formada</td><td><code>if (temp 30C)</code>, <code>if (temp &gt; 5min)</code></td><td><code>comparacion()</code> L. 426; <code>valor()</code> L. 468 y 470</td></tr>
+  <tr><td>SIN-005</td><td>Algo después de cerrar el dome</td><td><code>dome D { } sensor …</code></td><td><code>analizar()</code> L. 126</td></tr>
+  <tr><td>SIN-006</td><td>Declaración después de un every</td><td><code>every 5s { } sensor …</code></td><td><code>dome()</code> L. 168</td></tr>
+</table>
+<p>Si se busca <code>"SIN-</code> con <code>Ctrl + F</code> en <code>Parser.java</code>, aparecen todos.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>19. Ejemplo completo sin errores</h1>
+<pre class="diagrama">
+ 1  dome Invernadero {
+ 2    sensor temperature temp @A1;
+ 3    actuator ventilation vent @B2;
+ 4    every 10min {
+ 5      if (temp > 30C) {
+ 6        activate vent -> 5min;
+ 7      } else {
+ 8        log "Todo bien";
+ 9      }
+10    }
+11  }
+</pre>
+<h2>Qué métodos se llaman (en orden)</h2>
+<pre class="diagrama">
+analizar()
+└─ dome()                    dome Invernadero {
+   ├─ declaracion()          sensor temperature temp @A1;
+   ├─ declaracion()          actuator ventilation vent @B2;
+   └─ every()                every 10min
+      └─ bloque()            {
+         └─ instruccion()
+            └─ si()          if (
+               ├─ condicion() → termino() → factor() → comparacion()
+               │                                       ├─ valor()   temp
+               │                                       └─ valor()   30C
+               ├─ bloque()   {
+               │  └─ instruccion() → activar()     activate vent -> 5min;
+               └─ bloque()   else {
+                  └─ instruccion() → mensaje()     log "Todo bien";
+</pre>
+<h2>El AST que resulta</h2>
+<pre class="diagrama">
+programa
+└─ dome  Invernadero
+   ├─ sensor  temp
+   │  ├─ tipo  temperature
+   │  └─ ubicación  @A1
+   ├─ actuator  vent
+   │  ├─ tipo  ventilation
+   │  └─ ubicación  @B2
+   └─ every  10min
+      └─ if
+         ├─ condición
+         │  └─ comparación  >
+         │     ├─ ID  temp
+         │     └─ LIT_TEMP  30C
+         ├─ entonces
+         │  └─ activate  vent
+         │     └─ duración  5min
+         └─ sino
+            └─ log  "Todo bien"
+</pre>
+<h2>La parte de la condición en el árbol de derivación</h2>
+<pre class="diagrama">
+condicion
+└─ termino
+   └─ factor
+      └─ comparacion
+         ├─ valor
+         │  └─ ID  temp
+         ├─ OP_REL  >
+         └─ valor
+            └─ numero
+               └─ LIT_TEMP  30C
+</pre>
+<p>Aunque no haya <code>or</code>, <code>and</code> ni <code>not</code>, la derivación pasa por <code>condicion → termino → factor</code>: así funciona la gramática
+con precedencia.</p>
+<h2>Las declaraciones</h2>
+<table>
+  <tr><th>nombre</th><th>categoría</th><th>tipo</th><th>ubicación</th><th>línea</th></tr>
+  <tr><td>Invernadero</td><td>domo</td><td></td><td></td><td>1</td></tr>
+  <tr><td>temp</td><td>sensor</td><td>temperature</td><td>@A1</td><td>2</td></tr>
+  <tr><td>vent</td><td>actuador</td><td>ventilation</td><td>@B2</td><td>3</td></tr>
+</table>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>20. Ejemplo con errores paso a paso</h1>
+<pre class="diagrama">
+ 1  dome D {
+ 2    sensor temperature temp @A1
+ 3    actuator irrigation riego @B1;
+ 4    every 5s {
+ 5      activate ;
+ 6      log "ok";
+ 7    }
+ 8  }
+</pre>
+<h3>Error 1: falta el <code>;</code> en la línea 2</h3>
+<ol>
+  <li><code>declaracion()</code> lee <code>sensor temperature temp @A1</code> sin problema y anota <code>temp</code> en las declaraciones (L. 213).</li>
+  <li>En la L. 215, <code>esperar(PUNTO_COMA)</code> encuentra <code>actuator</code>. Anota <b>SIN-001</b>: <i>"Se esperaba ';' al final de la declaración y llegó
+  'actuator'"</i>, en la línea 3, y lanza la excepción.</li>
+  <li>La atrapa <code>dome()</code> en la L. 177 y llama a <code>sincronizar()</code>. Sí se avanzó, así que no se salta nada extra. El token actual,
+  <code>actuator</code>, empieza una declaración (L. 495): se para ahí.</li>
+  <li>La siguiente vuelta del ciclo lee <code>actuator irrigation riego @B1;</code> normalmente.</li>
+</ol>
+<h3>Error 2: <code>activate</code> sin nombre en la línea 5</h3>
+<ol>
+  <li><code>instruccion()</code> ve <code>activate</code> y llama a <code>activar()</code>.</li>
+  <li>En la L. 329, <code>esperar(ID)</code> encuentra <code>;</code>. Anota <b>SIN-001</b>: <i>"Se esperaba el nombre del actuador después de activate y llegó ';'"</i>.</li>
+  <li>La atrapa <code>bloque()</code> en la L. 259. <code>sincronizar()</code> ve el <code>;</code> (L. 491): lo consume y para.</li>
+  <li>La siguiente vuelta lee <code>log "ok";</code> sin problema.</li>
+</ol>
+<h3>Resultado</h3>
+<ul>
+  <li><b>2 errores</b>, encontrados en una sola pasada.</li>
+  <li>El <b>árbol de derivación es <code>null</code></b>, porque hubo errores.</li>
+  <li>El <b>AST</b> sí se entrega, con <code>actuator riego</code>, <code>every 5s</code> y <code>log "ok"</code>. No tiene <code>sensor temp</code> ni el <code>activate</code> malo,
+  porque esas reglas se abandonaron.</li>
+  <li>Las <b>declaraciones</b> sí incluyen a <code>temp</code>, porque se anotó antes del <code>;</code>.</li>
+</ul>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>21. "¿Dónde se hace…?": respuestas rápidas</h1>
+<p>Archivo <code>parser/Parser.java</code> salvo que se indique otro.</p>
+<table>
+  <tr><th>Pregunta</th><th>Dónde</th><th>Respuesta corta</th></tr>
+  <tr><td>¿Dónde está la gramática?</td><td>Comentario L. 18–34</td><td>Cada regla es un método con el mismo nombre.</td></tr>
+  <tr><td>¿Dónde empieza el análisis sintáctico?</td><td><code>analizar()</code>, L. 108</td><td>Lee el dome y revisa que después venga EOF.</td></tr>
+  <tr><td>¿Qué tipo de parser es?</td><td>Comentario L. 36–45</td><td>Descendente recursivo, LL(1).</td></tr>
+  <tr><td>¿Dónde se decide qué regla usar?</td><td><code>instruccion()</code> L. 276–289; <code>factor()</code> L. 403–416</td><td>Con el token actual: <code>es(...)</code>.</td></tr>
+  <tr><td>¿Dónde se revisa un sensor/actuador?</td><td><code>declaracion()</code>, L. 192–222</td><td>Palabra, tipo, nombre, ubicación y <code>;</code>.</td></tr>
+  <tr><td>¿Dónde se revisa que el tipo sea de sensor?</td><td>L. 198–203; listas en L. 609–617</td><td>Según si es sensor o actuador.</td></tr>
+  <tr><td>¿Dónde se revisa el <code>every</code>?</td><td><code>every()</code>, L. 228–244</td><td>Tiempo y bloque.</td></tr>
+  <tr><td>¿Dónde se revisa un bloque <code>{ }</code>?</td><td><code>bloque()</code>, L. 251–266</td><td>Instrucciones hasta la <code>}</code>.</td></tr>
+  <tr><td>¿Dónde se revisa el <code>if</code> / <code>else</code>?</td><td><code>si()</code>, L. 295–324</td><td><code>( condicion )</code>, bloque, <code>else</code> opcional.</td></tr>
+  <tr><td>¿Dónde se revisa <code>activate ... -&gt; 5min</code>?</td><td><code>activar()</code>, L. 327–341</td><td>La flecha es opcional (L. 333).</td></tr>
+  <tr><td>¿Dónde está la precedencia de and/or/not?</td><td>L. 359–419</td><td><code>condicion</code> → <code>termino</code> → <code>factor</code>.</td></tr>
+  <tr><td>¿Dónde se resuelve el signo negativo?</td><td><code>valor()</code>, L. 451–465</td><td>Se junta el <code>-</code> con el número.</td></tr>
+  <tr><td>¿Dónde se arma el AST?</td><td><code>new Nodo(...)</code> y <code>.agregar(...)</code> en cada método; <code>Nodo.java</code></td><td>Cada método devuelve su nodo.</td></tr>
+  <tr><td>¿Dónde se arma el árbol de derivación?</td><td><code>abrir</code>/<code>cerrar</code>/<code>reglaActual</code> L. 557–571; hojas en L. 544</td><td>Con una pila de reglas.</td></tr>
+  <tr><td>¿Dónde se descarta la derivación si hay errores?</td><td>L. 131–133</td><td>Se pone en <code>null</code>.</td></tr>
+  <tr><td>¿Dónde se reportan los errores?</td><td><code>esperar()</code> L. 577; <code>reportar()</code> L. 596</td><td>"Se esperaba X y llegó Y".</td></tr>
+  <tr><td>¿Cómo se recupera de un error?</td><td><code>sincronizar()</code>, L. 483–500</td><td>Modo pánico hasta <code>;</code>, <code>}</code> o una instrucción.</td></tr>
+  <tr><td>¿Dónde se llena categoría/tipo de la tabla de símbolos?</td><td>L. 149 (domo) y L. 213</td><td><code>declaraciones.add(...)</code>.</td></tr>
+  <tr><td>¿Dónde se revisa que no haya nada después del dome?</td><td>L. 123–127</td><td>Debe venir EOF; si no, SIN-005.</td></tr>
+  <tr><td>¿Dónde se revisa el orden declaraciones / every?</td><td>L. 161–173</td><td><code>yaHuboEvery</code>; si no, SIN-006.</td></tr>
+  <tr><td>¿Quién llama al parser?</td><td><code>api/Servidor.java</code>, L. 77</td><td>Después del lexer, con sus tokens.</td></tr>
+</table>
+
+<h2>"¿Qué usaron?"</h2>
+<table>
+  <tr><th>Pregunta</th><th>Respuesta</th></tr>
+  <tr><td>¿Usaron ANTLR, CUP, Bison o algún generador?</td><td><b>No.</b> Está programado a mano con descenso recursivo: cada regla es un método que se puede señalar.</td></tr>
+  <tr><td>¿Qué tipo de gramática?</td><td>Libre de contexto, LL(1), sin recursión por la izquierda.</td></tr>
+  <tr><td>¿Qué tipo de análisis?</td><td>Descendente (de la raíz a las hojas), predictivo (sin retroceso), con un token de anticipación.</td></tr>
+  <tr><td>¿Qué estructuras de datos?</td><td>Árbol (<code>Nodo</code> con lista de hijos), pila (<code>pilaDeReglas</code>), listas (<code>ArrayList</code>) para errores y declaraciones.</td></tr>
+  <tr><td>¿Cómo manejan los errores?</td><td>Con una excepción propia (<code>ErrorDeSintaxis</code>) y recuperación en modo pánico.</td></tr>
+  <tr><td>¿Hay análisis semántico?</td><td>No. El proyecto termina en el sintáctico (docs/08). Por ejemplo, el parser no revisa que el actuador de un <code>activate</code> haya sido declarado.</td></tr>
+</table>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1>22. "¿Por qué…?": decisiones de diseño</h1>
+<h3>¿Por qué descenso recursivo?</h3>
+<p>Porque es el parser que más se parece a la gramática: un método por regla. Así se puede explicar el código señalando la regla que implementa. Además
+la gramática de BDL es LL(1), que es justo lo que necesita esta técnica.</p>
+<h3>¿Por qué basta un token de anticipación?</h3>
+<p>Porque cada alternativa de cada regla empieza con un token distinto (conjuntos PRIMERO disjuntos). Ver la tabla del capítulo 4.</p>
+<h3>¿Por qué una excepción para los errores?</h3>
+<p>Para salir de muchos métodos anidados de una sola vez, hasta donde se hace la recuperación, sin llenar el código de revisiones.</p>
+<h3>¿Por qué modo pánico?</h3>
+<p>Es la técnica de recuperación más simple y la más usada: no intenta "adivinar" qué quiso escribir el usuario, solo busca un punto seguro para seguir.
+Permite encontrar varios errores en una sola pasada.</p>
+<h3>¿Por qué dos árboles?</h3>
+<p>El AST es el que usaría una siguiente fase (es compacto). El árbol de derivación es el que se ve en la teoría: demuestra qué reglas se aplicaron. Se
+muestran los dos para la clase.</p>
+<h3>¿Por qué <code>condicion</code>, <code>termino</code> y <code>factor</code> son tres reglas?</h3>
+<p>Para que la precedencia salga de la gramática y no de código extra. Es la forma estándar de escribir expresiones en una gramática LL(1).</p>
+<h3>¿Por qué <code>bloque</code> recibe el nodo padre?</h3>
+<p>Para que las instrucciones queden directamente dentro de <code>every</code>, <code>entonces</code> o <code>sino</code> en el AST, sin un nodo <code>bloque</code> de
+por medio que no aporta nada.</p>
+<h3>¿Por qué el parser no revisa si un sensor existe?</h3>
+<p>Porque eso es <b>semántica</b> (significado), no sintaxis (forma). <code>activate fantasma;</code> tiene la forma correcta. Revisarlo sería trabajo del
+analizador semántico, que está fuera del alcance del proyecto.</p>
+
+<!-- ═════════════════════════════════════════════════════════════ -->
+<h1 class="salto">23. Anexo: código completo con números de línea</h1>
+<p>Por si la maestra pide ver un archivo completo. Mismo código que en la carpeta <code>backend/src/main/java/bdl/parser/</code>.</p>
+<h2>Parser.java</h2>
+<!--FULL parser/Parser.java-->
+<h2>Nodo.java</h2>
+<!--FULL parser/Nodo.java-->
+<h2>Declaracion.java</h2>
+<!--FULL parser/Declaracion.java-->
+<h2>ErrorSintactico.java</h2>
+<!--FULL parser/ErrorSintactico.java-->
+<h2>ResultadoSintactico.java</h2>
+<!--FULL parser/ResultadoSintactico.java-->

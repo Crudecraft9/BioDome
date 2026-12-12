@@ -103,8 +103,9 @@ class LexerTest {
 
     @Test
     void identificadorNoEmpiezaConDigito() {
-        // "1abc" → LIT_ENTERO 1 + ID abc
-        assertEquals(List.of(TipoToken.LIT_ENTERO, TipoToken.ID), tipos("1abc"));
+        // "1abc" → error léxico LEX-008 (no se generan tokens)
+        assertEquals(List.of(), tipos("1abc"));
+        assertEquals(List.of("LEX-008"), errores("1abc"));
     }
 
     // ════════════════════════════════════════════════════════════════════
@@ -129,24 +130,26 @@ class LexerTest {
     }
 
     @Test
-    void retrocesoCuandoLaUnidadQuedaAMedias() {
-        // "10m": q125 se atora → retrocede a "10" y la m es un ID (diapositiva 12)
-        assertEquals(List.of(TipoToken.LIT_ENTERO, TipoToken.ID), tipos("10m"));
-        assertEquals(List.of("10", "m"), lexemas("10m"));
-        assertEquals(List.of("10", "mi"), lexemas("10mi"));
-        assertEquals(List.of("500", "l"), lexemas("500l"));
-        assertEquals(List.of("800", "pp"), lexemas("800pp"));
-        assertEquals(List.of(), errores("10m"));
+    void numeroSeguidoDeEspacioOSimboloNoEsError() {
+        // Lo que va después del número sin estar pegado es otro token
+        assertEquals(List.of("10", "m"), lexemas("10 m"));
+        assertEquals(List.of("30C", ";"), lexemas("30C;"));
+        assertEquals(List.of("5min", ")"), lexemas("5min)"));
+        assertEquals(List.of(), errores("10 m"));
     }
 
     @Test
-    void casosLimiteConfirmados() {
-        // docs/04: se quedan así y los detecta el sintáctico
-        assertEquals(List.of("10s", "ensor"), lexemas("10sensor"));
-        assertEquals(List.of("30C", "elsius"), lexemas("30Celsius"));
-        assertEquals(List.of("30", "c"), lexemas("30c"));
-        assertEquals(List.of("1.5", "h"), lexemas("1.5h"));            // tiempo solo con enteros
-        assertEquals(List.of("800.5", "ppm"), lexemas("800.5ppm"));    // CO2 solo con enteros
+    void unidadAMediasOLetraPegadaEsLex008() {
+        // Antes eran número + ID (lo detectaba el sintáctico). Ahora toda la palabra es error léxico.
+        assertEquals(List.of("LEX-008"), errores("10m"));         // unidad a medias
+        assertEquals(List.of("LEX-008"), errores("500l"));
+        assertEquals(List.of("LEX-008"), errores("800pp"));
+        assertEquals(List.of("LEX-008"), errores("10sensor"));    // 10s + ensor
+        assertEquals(List.of("LEX-008"), errores("30Celsius"));   // 30C + elsius
+        assertEquals(List.of("LEX-008"), errores("30c"));         // la unidad es C mayúscula
+        assertEquals(List.of("LEX-008"), errores("1.5h"));        // tiempo solo con enteros
+        assertEquals(List.of("LEX-008"), errores("800.5ppm"));    // CO2 solo con enteros
+        assertEquals(List.of("LEX-008"), errores("25C3"));        // dígito pegado a la unidad
     }
 
     @Test
@@ -285,6 +288,19 @@ class LexerTest {
     }
 
     @Test
+    void lex008PalabraMalFormada() {
+        // Un nombre no puede empezar con dígito (igual que en Java, Python o C)
+        assertEquals(List.of("LEX-008"), errores("1temp"));
+        assertEquals(List.of("LEX-008"), errores("1hola"));      // no se corta en 1h + ola
+        assertEquals(List.of("LEX-008"), errores("2_sensor"));
+        // recuperación: se descarta toda la palabra y se sigue
+        assertEquals(List.of("sensor", "temperature", "@A1", ";"), lexemas("sensor temperature 1temp @A1;"));
+        ErrorLexico error = new Lexer("x = 1temp;").analizar().errores().get(0);
+        assertEquals("Error léxico: palabra mal formada '1temp' (un nombre no puede empezar con dígito)", error.mensaje());
+        assertEquals(5, error.columna());
+    }
+
+    @Test
     void programaSinErroresNoReportaNada() {
         String programa = "dome Tropical01 {\n"
                 + "    sensor temperature temp @A1;\n"
@@ -307,17 +323,19 @@ class LexerTest {
                 + "}\n"
                 + "x = 5 # comentario\n"
                 + "log \"a\\x b\";\n"
+                + "y = 1temp;\n"
                 + "/* falta cerrar";
         List<ErrorLexico> errores = new Lexer(programa).analizar().errores();
 
-        assertEquals(7, errores.size());
+        assertEquals(8, errores.size());
         revisarError(errores.get(0), "LEX-004", 1, 25);
         revisarError(errores.get(1), "LEX-005", 2, 12);
         revisarError(errores.get(2), "LEX-003", 2, 28);
         revisarError(errores.get(3), "LEX-002", 3, 11);
         revisarError(errores.get(4), "LEX-001", 5, 7);
         revisarError(errores.get(5), "LEX-006", 6, 7);
-        revisarError(errores.get(6), "LEX-007", 7, 1);
+        revisarError(errores.get(6), "LEX-008", 7, 5);
+        revisarError(errores.get(7), "LEX-007", 8, 1);
     }
 
     private void revisarError(ErrorLexico error, String codigo, int linea, int columna) {
@@ -343,16 +361,38 @@ class LexerTest {
 
     @Test
     void tablaDeSimbolos() {
-        ResultadoLexico resultado = new Lexer("riego riego\nluz riego").analizar();
-        List<Simbolo> simbolos = resultado.simbolos();
+        // Cada token es una fila, aunque se repita (igual que MatrixCore)
+        List<Simbolo> simbolos = new Lexer("riego riego\nluz riego").analizar().simbolos();
 
-        assertEquals(2, simbolos.size());
-        assertEquals(new Simbolo("riego", "ID", 1, List.of(1, 2), 3), simbolos.get(0));
-        assertEquals(new Simbolo("luz", "ID", 2, List.of(2), 1), simbolos.get(1));
+        assertEquals(4, simbolos.size());
+        assertEquals(new Simbolo("riego", "ID", "IDENTIFICADOR", 1, 1, true), simbolos.get(0));
+        assertEquals(new Simbolo("riego", "ID", "IDENTIFICADOR", 1, 7, true), simbolos.get(1));
+        assertEquals(new Simbolo("luz", "ID", "IDENTIFICADOR", 2, 1, true), simbolos.get(2));
+        assertEquals(new Simbolo("riego", "ID", "IDENTIFICADOR", 2, 5, true), simbolos.get(3));
     }
 
     @Test
-    void reservadasNoEntranALaTablaDeSimbolos() {
-        assertEquals(0, new Lexer("dome sensor if").analizar().simbolos().size());
+    void todosLosTokensEntranALaTablaDeSimbolos() {
+        List<Simbolo> simbolos = new Lexer("sensor temperature t @A1;\nt > 30C;").analizar().simbolos();
+
+        // sensor temperature t @A1 ; t > 30C ;  = 9 filas (EOF no entra)
+        assertEquals(9, simbolos.size());
+        assertEquals(new Simbolo("sensor", "PR_SENSOR", "PALABRA_RESERVADA", 1, 1, true), simbolos.get(0));
+        assertEquals(new Simbolo("@A1", "LIT_UBICACION", "LITERAL", 1, 22, true), simbolos.get(3));
+        assertEquals(new Simbolo(";", "PUNTO_COMA", "DELIMITADOR", 1, 25, true), simbolos.get(4));
+        assertEquals(new Simbolo(">", "OP_REL", "OPERADOR", 2, 3, true), simbolos.get(6));
+        assertEquals(new Simbolo("30C", "LIT_TEMP", "LITERAL", 2, 5, true), simbolos.get(7));
+    }
+
+    @Test
+    void losErroresTambienEntranALaTablaDeSimbolos() {
+        // '#' no existe en BDL y "3." es un real incompleto: entran con existe = false
+        List<Simbolo> simbolos = new Lexer("x # 3. y").analizar().simbolos();
+
+        assertEquals(4, simbolos.size());
+        assertEquals(new Simbolo("x", "ID", "IDENTIFICADOR", 1, 1, true), simbolos.get(0));
+        assertEquals(new Simbolo("#", "ERROR", "ERROR", 1, 3, false), simbolos.get(1));
+        assertEquals(new Simbolo("3.", "ERROR", "ERROR", 1, 5, false), simbolos.get(2));
+        assertEquals(new Simbolo("y", "ID", "IDENTIFICADOR", 1, 8, true), simbolos.get(3));
     }
 }

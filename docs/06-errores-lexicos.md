@@ -10,11 +10,11 @@ Negar el autómata de una clase (completar con el sumidero `q118` + `F' = Q − 
 
 | Dónde se detiene el lexer | Qué hace | Ejemplo |
 |---|---|---|
-| En un estado **final** | Corta ahí y el resto es otro token | `25C3` → `LIT_TEMP 25C` + `LIT_ENTERO 3` |
-| En un estado **no final**, pero antes pasó por uno final (`q125`, `q126`) | **Retrocede** al último final | `10m` → `LIT_ENTERO 10` + `ID m` |
+| En un estado **final** | Corta ahí y el resto es otro token | `30C;` → `LIT_TEMP 30C` + `PUNTO_COMA` |
+| En un número, pero con una letra o dígito **pegado** | **Error léxico** LEX-008 (toda la palabra) | `10m`, `1temp`, `25C3` |
 | En un estado **no final marcado como error** | **Error léxico** | `25.` → LEX-005 |
 
-Los estados de error son los que aparecen en naranja en los diagramas negados: `q118`, `q120`, `q127`, `q128`, `q130`, `q131`, `q136`, `q154` y `q155`.
+Los estados de error son los que aparecen en naranja en los diagramas negados: `q118`, `q120`, `q127`, `q128`, `q130`, `q131`, `q136`, `q154` y `q155`. Desde el 2026-12-11 también `q125`, `q126`, `q149`, `q151`, `q152` y el nuevo `q157` (LEX-008).
 
 Hay **dos momentos** en que se detecta un error:
 
@@ -32,6 +32,7 @@ Hay **dos momentos** en que se detecta un error:
 | `LEX-005` | Literal real incompleto | `q120` (`25.`) recibe algo que no es dígito | `25.`, `25.C`, `3.x` | `Error léxico: literal real incompleto '25.'` | Se descarta lo leído (`25.`) y se sigue |
 | `LEX-006` | Escape inválido | `q131` (acaba de leer `\` dentro de un texto) recibe algo que no es `"`, `\`, `n` ni `t` | `"a\x"`, `"100\%"`, `"C:\datos"` | `Error léxico: escape inválido '\x'` | Se ignora el escape (`\x`) y se **sigue dentro del texto**; si el texto cierra bien, se entrega el `LIT_TEXTO` |
 | `LEX-007` | Comentario sin cierre | `q154` o `q155` (dentro de `/* … `) cuando se acaba el archivo | `/* nota`, `/* casi *` | `Error léxico: comentario sin cierre` | Se reporta en la posición del `/*` y se descarta hasta el fin del archivo |
+| `LEX-008` | Palabra mal formada (un nombre no puede empezar con dígito) | `q157`: después de un número (con o sin unidad) viene pegada una letra, un dígito o `_` | `1temp`, `1hola`, `10m`, `30c`, `30Celsius`, `1.5h`, `25C3` | `Error léxico: palabra mal formada '1temp' (un nombre no puede empezar con dígito)` | Se descarta **toda la palabra** (hasta el siguiente carácter que no sea letra, dígito ni `_`) y se sigue |
 
 **Formato del mensaje** (el que ya muestra la pestaña *Errores* del IDE):
 
@@ -47,10 +48,7 @@ La línea y la columna son las del **primer carácter** del lexema con error. El
 |---|---|
 | `sensr`, `actvate` | Es un `ID` válido. Al estar mal escrita la reservada, el error lo detecta el **sintáctico** (se esperaba `sensor`). |
 | `Dome` | `ID` (las reservadas distinguen mayúsculas). |
-| `10m` | Retrocede: `LIT_ENTERO 10` + `ID m`. |
-| `30c` | `LIT_ENTERO 30` + `ID c` (la unidad es `C` mayúscula). Confirmado: lo detecta el sintáctico. |
-| `1abc` | `LIT_ENTERO 1` + `ID abc`. |
-| `500l`, `800p` | Retroceden: `LIT_ENTERO` + `ID`. |
+| `10 m` | Con espacio son dos tokens: `LIT_ENTERO 10` + `ID m` (pegado, `10m`, **sí** es LEX-008). |
 | `-5C` | `OP_ARIT -` + `LIT_TEMP 5C`. El signo lo resuelve el sintáctico. |
 | `/* a /* b */ c */` | El comentario termina en el primer `*/`; `c */` son tokens normales (`ID`, `OP_ARIT`, `OP_ARIT`). Si sobra algo, lo detecta el sintáctico. |
 | `temp > "30"` | Comparar temperatura con texto es error **semántico**, no léxico. |
@@ -66,6 +64,7 @@ if (temp > 25. and humedad ! 40%) {
 }
 x = 5 # comentario
 log "a\x b";
+y = 1temp;
 /* falta cerrar
 ```
 
@@ -99,9 +98,13 @@ log "a\x b";
 | 6:7 | `\x` | ❌ `LEX-006` escape inválido (se ignora y se sigue dentro del texto) |
 | 6:5 | `"a\x b"` | `LIT_TEXTO` (el texto sí cierra) |
 | 6:12 | `;` | `PUNTO_COMA` |
-| 7:1 | `/* falta cerrar` | ❌ `LEX-007` comentario sin cierre (se descarta hasta el fin del archivo) |
+| 7:1 | `y` | `ID` |
+| 7:3 | `=` | `OP_ASIG` |
+| 7:5 | `1temp` | ❌ `LEX-008` palabra mal formada (se descarta toda la palabra) |
+| 7:10 | `;` | `PUNTO_COMA` |
+| 8:1 | `/* falta cerrar` | ❌ `LEX-007` comentario sin cierre (se descarta hasta el fin del archivo) |
 
-Resultado: **7 errores léxicos**, uno de cada tipo, y el análisis llega hasta el final.
+Resultado: **8 errores léxicos**, uno de cada tipo, y el análisis llega hasta el final.
 
 ## Dónde irá en el código
 

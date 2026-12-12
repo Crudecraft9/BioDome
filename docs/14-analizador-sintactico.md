@@ -1,6 +1,6 @@
 # 14 · Analizador sintáctico
 
-> **Estado:** gramática propuesta el 2026-12-09 y **programada** en `backend/src/main/java/bdl/parser/Parser.java`. 26 pruebas en `ParserTest.java`, todas pasan.
+> **Estado:** gramática propuesta el 2026-12-09 y **programada** en `backend/src/main/java/bdl/parser/Parser.java`. 30 pruebas en `ParserTest.java`, todas pasan. El árbol de derivación se agregó el 2026-12-10 (§4).
 > **Alcance:** el proyecto llega **hasta esta fase**. El análisis semántico y el simulador no se hacen (ver §8).
 
 ## 1. Qué hace
@@ -15,7 +15,7 @@ sensor temp temperature @A1;      ✘  SIN-002: después de sensor va el tipo, y
 | | Entra | Sale |
 |---|---|---|
 | **Léxico** (doc 03–06) | el texto del programa | lista de tokens |
-| **Sintáctico** (este doc) | la lista de tokens | **árbol sintáctico** + errores sintácticos + datos de cada declaración |
+| **Sintáctico** (este doc) | la lista de tokens | **árbol sintáctico (AST)** + **árbol de derivación** + errores sintácticos + datos de cada declaración |
 
 ## 2. La gramática
 
@@ -179,6 +179,61 @@ programa
 
 En Java cada nodo es un `Nodo(tipo, valor, linea, columna, hijos)` (`Nodo.java`).
 
+Este árbol es un **AST** (árbol sintáctico *abstracto*): guarda solo lo que importa para entender el programa.
+
+### El árbol de derivación (pestaña **Derivación**)
+
+El parser construye un **segundo árbol** al mismo tiempo. Muestra **qué regla de la gramática se usó** para reconocer cada parte del programa:
+
+- los nodos de adentro son **reglas** (no terminales): `declaracion`, `tipoSensor`, `bloque`, `factor`…
+- las hojas son **todos los tokens**, en orden, incluidos `;`, `{`, `}`, `(`, `)` y el `EOF` final.
+
+Árbol de derivación de `dome D { sensor temperature temp @A1; }`:
+
+```
+programa
+├─ PR_DOME dome
+├─ ID D
+├─ LLAVE_A {
+├─ declaracion
+│  ├─ PR_SENSOR sensor
+│  ├─ tipoSensor
+│  │  └─ PR_TEMPERATURE temperature
+│  ├─ ID temp
+│  ├─ LIT_UBICACION @A1
+│  └─ PUNTO_COMA ;
+├─ LLAVE_C }
+└─ EOF
+```
+
+Para comparar, el AST del mismo programa es solo `programa → dome D → sensor temp → tipo temperature, ubicación @A1`.
+
+| | AST (pestaña Árbol) | Árbol de derivación (pestaña Derivación) |
+|---|---|---|
+| Nodos de adentro | Lo que significa: `sensor temp`, `if`, `comparación >` | Las reglas de la gramática: `declaracion`, `instruccion`, `comparacion` |
+| Hojas | Solo los datos: nombres, números, textos | **Todos** los tokens, en orden |
+| `;` `{` `}` `(` `)` | No aparecen | Sí aparecen |
+| Para qué sirve | Para las fases siguientes (un semántico trabajaría sobre él) | Para **demostrar** que el programa se puede generar con la gramática |
+| Con errores sintácticos | Se muestra lo que se pudo leer | **No se muestra**: el programa no se pudo derivar |
+
+**Para qué sirve el árbol de derivación:**
+
+1. **Demuestra que el programa pertenece al lenguaje.** Si las hojas, leídas de izquierda a derecha, son exactamente los tokens del programa, la gramática lo genera. La prueba `lasHojasDelArbolDeDerivacionSonTodosLosTokens` revisa esto con `ejemplos/Invernadero.bdl`.
+2. **Muestra la precedencia.** En `temp > 30C and humedad >= 80.5%` se ve la cadena `condicion → termino → factor and factor`: el `and` vive en `termino`, un nivel más abajo que el `or`.
+3. **Muestra qué método del parser trabajó.** Cada regla del árbol es una llamada a su método en `Parser.java`.
+
+**Cómo se arma en el código.** Con una **pila de reglas abiertas** y tres ayudantes:
+
+| Ayudante | Cuándo se usa | Qué hace |
+|---|---|---|
+| `abrir("regla")` | Al empezar un método (`declaracion()`, `factor()`…) | Crea el nodo de la regla, lo cuelga de la regla de arriba de la pila y lo pone arriba |
+| `avanzar()` | Cada vez que se acepta un token | Cuelga el token como **hoja** de la regla de arriba de la pila |
+| `cerrar()` | Al terminar el método | Quita la regla de arriba de la pila |
+
+Si hay un error, el `throw` se salta los `cerrar()` y la pila queda desordenada. No importa, porque con errores el árbol de derivación no se entrega (`derivacion` es `null` en el JSON).
+
+**Detalle de la gramática extendida.** Como la gramática usa `*`, `{ }` y `[ ]`, las repeticiones aparecen como **hermanos** (tres `declaracion` seguidas bajo `programa`), y una parte opcional que no viene (el `else`, la duración `-> 5min`) simplemente no aparece. Por eso no hay nodos ε (vacío).
+
 ### Lo que el sintáctico agrega a la tabla de símbolos
 
 Cada declaración se guarda como `Declaracion(nombre, categoria, tipo, ubicacion, linea)`. El IDE la junta con la tabla de símbolos del léxico por el nombre, y así se llenan las columnas que el léxico no podía saber (doc 12 §3):
@@ -202,13 +257,7 @@ Formato del mensaje: `Error sintáctico: Se esperaba <qué> y llegó <qué lleg�
 | **SIN-005** | Hay algo después de la `}` que cierra el dome | `dome D { } sensor` | Ya se cerró el dome: no debe haber nada después, y llegó 'sensor' | Termina |
 | **SIN-006** | Una declaración aparece después de un `every` | `every 1min { } sensor …;` | Las declaraciones de sensor y actuator van antes de los bloques every | Reporta, pero **sí** revisa la declaración |
 
-**Errores del léxico que se vuelven sintácticos.** Los casos límite que el doc 08 dejó "para el sintáctico" se detectan aquí:
-
-| Entrada | Tokens del léxico | Error |
-|---|---|---|
-| `10sensor temperature t @A1;` | `LIT_TIEMPO 10s` + `ID ensor` … | SIN-003 (un tiempo no empieza una declaración) |
-| `if (temp > 30c)` | `30` + `ID c` | SIN-001 (se esperaba `)` y llegó `c`) |
-| `every 1.5h { }` | `1.5` + `ID h` | SIN-001 (se esperaba un tiempo y llegó `1.5`) |
+**Casos límite (`10sensor`, `30c`, `1.5h`, `1temp`).** Hasta el 2026-12-10 el léxico los cortaba en número + `ID` y el error lo daba el sintáctico. Desde el 2026-12-11 los detecta el **léxico** como **LEX-008** palabra mal formada ([06](06-errores-lexicos.md)): la palabra se descarta y el parser ya no la recibe.
 
 ## 6. Recuperación de errores: modo pánico
 
@@ -252,8 +301,8 @@ dome D {
 | `backend/src/main/java/bdl/parser/Declaracion.java` | Datos de una declaración, para la tabla de símbolos |
 | `backend/src/main/java/bdl/parser/ResultadoSintactico.java` | Lo que devuelve: árbol + errores + declaraciones |
 | `backend/src/main/java/bdl/api/Servidor.java` | `POST /api/analizar`: corre el léxico y luego el sintáctico |
-| `backend/src/test/java/bdl/parser/ParserTest.java` | 26 pruebas |
-| `frontend/src/tablas.ts` → `mostrarArbol()` | Dibuja el árbol en la pestaña **Árbol** |
+| `backend/src/test/java/bdl/parser/ParserTest.java` | 30 pruebas |
+| `frontend/src/tablas.ts` → `mostrarArbol()`, `mostrarDerivacion()` | Dibujan el AST en la pestaña **Árbol** y el árbol de derivación en la pestaña **Derivación** |
 
 Cómo probarlo: [13](13-como-probar.md) §6.4 y §6.5.
 

@@ -1,6 +1,8 @@
 package bdl.parser;
 
 import bdl.lexer.Lexer;
+import bdl.lexer.TipoToken;
+import bdl.lexer.Token;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
@@ -9,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -285,13 +288,65 @@ class ParserTest {
         assertEquals(List.of("SIN-004", "SIN-003"), errores(dentroDeEvery("if (temp >) { = }")));
     }
 
+    // ════════════════════════════════════════════════════════════════════
+    //  Árbol de derivación
+    // ════════════════════════════════════════════════════════════════════
+
+    /** Las hojas del árbol (los tokens), de izquierda a derecha. */
+    private void juntarHojas(Nodo nodo, List<String> hojas) {
+        if (nodo.hijos().isEmpty()) {
+            hojas.add(nodo.valor());
+            return;
+        }
+        for (Nodo hijo : nodo.hijos()) {
+            juntarHojas(hijo, hojas);
+        }
+    }
+
     @Test
-    void casosLimiteDelLexicoLosDetectaElParser() {
-        // docs/08: "10sensor" son dos tokens (10s y ensor); el parser marca el error
-        assertEquals(List.of("SIN-003"), errores("dome D { 10sensor temperature t @A1; }"));
-        // "30c" es 30 + ID c: después de 30 llega un ID en lugar de ')'
-        assertEquals(List.of("SIN-001"), errores(dentroDeEvery("if (temp > 30c) { log \"x\"; }")));
-        // "1.5h" es 1.5 + ID h: every pide un tiempo y llega un real
-        assertEquals(List.of("SIN-001"), errores("dome D { every 1.5h { } }"));
+    void derivacionDeUnaDeclaracion() {
+        ResultadoSintactico r = analizar("dome D { sensor temperature temp @A1; }");
+        assertEquals(
+                "programa(PR_DOME dome, ID D, LLAVE_A {, "
+                        + "declaracion(PR_SENSOR sensor, tipoSensor(PR_TEMPERATURE temperature), "
+                        + "ID temp, LIT_UBICACION @A1, PUNTO_COMA ;), "
+                        + "LLAVE_C }, EOF)",
+                forma(r.derivacion()));
+    }
+
+    @Test
+    void derivacionDeUnaComparacionConNegativo() {
+        // Cada nivel de la condición aparece como regla: condicion → termino → factor → comparacion
+        ResultadoSintactico r = analizar(dentroDeEvery("if (temp > -5C) { log \"x\"; }"));
+        Nodo every = r.derivacion().hijos().get(4);      // dome D { declaracion [every] }
+        Nodo bloque = every.hijos().get(2);              // every 1min [bloque]
+        Nodo instruccion = bloque.hijos().get(1);        // { [instruccion] }
+        Nodo condicion = instruccion.hijos().get(2);     // if ( [condicion] ) bloque
+        assertEquals(
+                "condicion(termino(factor(comparacion("
+                        + "valor(ID temp), OP_REL >, valor(OP_ARIT -, numero(LIT_TEMP 5C))))))",
+                forma(condicion));
+    }
+
+    @Test
+    void lasHojasDelArbolDeDerivacionSonTodosLosTokens() throws Exception {
+        // Leer las hojas de izquierda a derecha da el programa original, token por token.
+        String codigo = Files.readString(Path.of("../ejemplos/Invernadero.bdl"));
+        List<String> lexemas = new ArrayList<>();
+        for (Token token : new Lexer(codigo).analizar().tokens()) {
+            if (token.tipo() != TipoToken.EOF) {
+                lexemas.add(token.lexema());
+            }
+        }
+        lexemas.add(""); // la hoja EOF no tiene lexema
+
+        List<String> hojas = new ArrayList<>();
+        juntarHojas(analizar(codigo).derivacion(), hojas);
+        assertEquals(lexemas, hojas);
+    }
+
+    @Test
+    void conErroresNoHayArbolDeDerivacion() {
+        assertNull(analizar("dome D { sensor temperature temp @A1 }").derivacion());
     }
 }

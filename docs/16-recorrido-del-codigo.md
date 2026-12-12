@@ -107,6 +107,8 @@ Es la **convención de Maven**: todos los proyectos Java con Maven se acomodan i
 
 En Java, **cada carpeta es un paquete**. Por eso `Lexer.java` empieza con `package bdl.lexer;`, y `Servidor.java` lo usa con `import bdl.lexer.Lexer;`.
 
+**¿Por qué MatrixCore tiene todo en la carpeta principal?** Porque se compila con `javac`/NetBeans sin Maven y sin paquetes: los `.java` y los `.class` quedan juntos, y las librerías se copian a mano en `lib/`. La comparación completa y la respuesta para la exposición están en [17](17-preguntas-donde-esta-cada-cosa.md) §6.
+
 **Por qué un paquete por fase:** cada carpeta es una fase del compilador. `lexer` no sabe que existe `parser`; `parser` solo usa los `Token` del lexer; `api` junta las dos. Si algo falla en el árbol, se busca en `parser/`; si falla un token, en `lexer/`.
 
 ## 4. El viaje de un programa: qué pasa al pulsar **Analizar**
@@ -175,7 +177,7 @@ Los cuatro son `record`: clases que **solo guardan datos**. Java genera solo el 
 | Record | Campos | Es… |
 |---|---|---|
 | `Token` | `tipo`, `categoria`, `lexema`, `linea`, `columna` | Una palabra del programa ya clasificada. `sensor` en la línea 3 → `Token(PR_SENSOR, "PALABRA_RESERVADA", "sensor", 3, 5)` |
-| `Simbolo` | `nombre`, `token`, `primeraLinea`, `lineas`, `apariciones` | Una fila de la tabla de símbolos (solo identificadores) |
+| `Simbolo` | `lexema`, `token`, `categoria`, `linea`, `columna`, `existe` | Una fila de la tabla de símbolos (cada lexema leído, válido o con error) |
 | `ErrorLexico` | `codigo`, `mensaje`, `linea`, `columna` | Un error `LEX-001` … `LEX-007` |
 | `ResultadoLexico` | `tokens`, `errores`, `simbolos` | La "caja" con todo lo que devuelve el lexer |
 
@@ -190,9 +192,9 @@ Los cuatro son `record`: clases que **solo guardan datos**. Java genera solo el 
 | `Lexer(codigo)` | Constructor: guarda el texto. Si llega `null`, usa `""` | |
 | `analizar()` | **Ciclo principal:** salta espacios y comentarios, pide el siguiente token, lo guarda; repite hasta el final. Agrega `EOF` y devuelve el `ResultadoLexico` | AFD unido (05 §5.8) |
 | `siguienteToken()` | Mira el **primer carácter** y elige el autómata: letra → `leerPalabra`, dígito → `leerNumero`, `@` → `leerUbicacion`, `"` → `leerTexto`, operador → `leerOperador`, delimitador → `leerDelimitador`; cualquier otro → **LEX-001** | Estado `q0` |
-| `leerPalabra()` | Lee letras, dígitos y `_`. Si es reservada devuelve `PR_…`; si no, `ID` y la anota en la tabla de símbolos | `L (L \| D)*` |
-| `anotarEnTablaDeSimbolos()` | Si el nombre es nuevo lo inserta; si ya estaba, suma una aparición y agrega la línea | doc 12 §4 |
-| `leerNumero()` | Lee dígitos, decimales opcionales y la unidad: `C`, `%`, `lx`, `ms`, `s`, `min`, `h`, `ppm`. Usa `mirar()` para no comerse letras que no son unidad (`10m` → `10` + `m`). `25.` sin decimales → **LEX-005** | Literales numéricos |
+| `leerPalabra()` | Lee letras, dígitos y `_`. Si es reservada devuelve `PR_…`; si no, `ID` | `L (L \| D)*` |
+| `anotarEnTablaDeSimbolos(...)` | `analizar()` la llama con cada lexema leído: si hubo token lo agrega con `existe = true`; si hubo error, agrega lo que se leyó mal como `ERROR` con `existe = false` | doc 12 §4 |
+| `leerNumero()` + `leerNumeroYUnidad()` | `leerNumeroYUnidad()` lee dígitos, decimales opcionales y la unidad: `C`, `%`, `lx`, `ms`, `s`, `min`, `h`, `ppm`; `25.` sin decimales → **LEX-005**. Después `leerNumero()` revisa que no venga nada pegado: si sigue una letra, dígito o `_` (`1temp`, `10m`) → **LEX-008** | Literales numéricos |
 | `leerUbicacion()` | `@` + mayúscula + letras/dígitos con al menos un dígito. Si no → **LEX-004** | `LIT_UBICACION` |
 | `leerTexto()` | De `"` a `"`. Acepta los escapes `\" \\ \n \t`; otro escape → **LEX-006**; sin cierre → **LEX-002** | `LIT_TEXTO` |
 | `leerOperador()` | `< > <= >= == != = -> + - * /`. Un `!` solo → **LEX-003** | Operadores |
@@ -241,7 +243,7 @@ Los cuatro son `record`: clases que **solo guardan datos**. Java genera solo el 
 | `Nodo` | `tipo`, `valor`, `linea`, `columna`, `hijos` | Un nodo del árbol. `hijos` es la lista de nodos que están **dentro**. Método `agregar(hijo)` |
 | `Declaracion` | `nombre`, `categoria`, `tipo`, `ubicacion`, `linea` | Lo que el parser sabe de cada nombre declarado (completa la tabla de símbolos) |
 | `ErrorSintactico` | `codigo`, `mensaje`, `linea`, `columna` | Un error `SIN-001` … `SIN-006` |
-| `ResultadoSintactico` | `arbol`, `errores`, `declaraciones` | La "caja" con todo lo que devuelve el parser |
+| `ResultadoSintactico` | `arbol`, `derivacion`, `errores`, `declaraciones` | La "caja" con todo lo que devuelve el parser |
 
 ### 5.3 Paquete `bdl.api`
 
@@ -267,7 +269,7 @@ Los cuatro son `record`: clases que **solo guardan datos**. Java genera solo el 
 | Archivo | Qué prueba | Cuántas |
 |---|---|---|
 | `lexer/LexerTest.java` | Cada autómata (palabras, números, ubicaciones, textos, operadores…) y cada error LEX | 29 |
-| `parser/ParserTest.java` | Cada regla de la gramática, la precedencia, el árbol y cada error SIN | 26 |
+| `parser/ParserTest.java` | Cada regla de la gramática, la precedencia, el árbol, el árbol de derivación y cada error SIN | 30 |
 
 Cada método con `@Test` le da un código al compilador y revisa el resultado con `assertEquals(esperado, obtenido)`. Se corren con `mvn test`. La guía completa está en [13](13-como-probar.md).
 
@@ -335,7 +337,7 @@ Es una versión actualizada del guion del doc [10](10-guia-exposicion.md), que s
 | `enum` | `TipoToken` | Tipo con valores fijos, cada uno con sus datos |
 | `record` | `Token`, `Nodo`, `Simbolo`… | Clase que solo guarda datos; Java escribe el constructor y los métodos para leerlos |
 | `static` | `PalabrasReservadas.buscar()` | Se usa sin crear un objeto: `PalabrasReservadas.buscar("dome")` |
-| `List`, `ArrayList`, `Map`, `LinkedHashMap` | Lexer, Parser | Listas y tablas de "nombre → dato" (la tabla de símbolos es un `Map`) |
+| `List`, `ArrayList`, `Map`, `LinkedHashMap` | Lexer, Parser | Listas y tablas de "nombre → dato" (la tabla de reservadas es un `Map`; la de símbolos, una `List`) |
 | `throw` / `try` / `catch` | `Parser` | Salir de golpe de una regla cuando hay un error y atraparlo donde se recupera |
 | Recursividad | `Parser` (`factor()` llama a `factor()`), `dibujarNodo()` | Un método que se llama a sí mismo, para cosas que tienen partes dentro de partes (árboles) |
 | `@Test`, `assertEquals` | Pruebas | Método que revisa solo que el resultado sea el esperado |

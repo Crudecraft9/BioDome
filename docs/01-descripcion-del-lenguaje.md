@@ -338,7 +338,7 @@ Lo que la materia pide definir para el analizador léxico:
 - [x] Símbolos simples (`+`, `-`, `*`, `/`, `{ } ( ) ; ,`, …)
 - [x] Símbolos múltiples (`==`, `>=`, `<=`, `!=`, `->`)
 - [x] Formato de comentarios (`//` de línea y `/* */` de bloque)
-- [x] Errores morfológicos a detectar (LEX-001 … LEX-007) — [06](06-errores-lexicos.md)
+- [x] Errores morfológicos a detectar (LEX-001 … LEX-008) — [06](06-errores-lexicos.md)
 - [x] Tabla de símbolos — [12](12-tabla-de-simbolos.md)
 
 Todo lo anterior está **especificado y programado** en `Lexer.java` (2026-12-07). Cómo probarlo: [13](13-como-probar.md).

@@ -54,7 +54,7 @@ q0 ───────────► (q1) ◄──────┐
 | `co2` | ✅ `PR_CO2` |
 | `1abc` | ❌ no empieza en este autómata (empieza con dígito) |
 
-**Código:** `backend/src/main/java/bdl/lexer/Lexer.java` → `leerPalabra()`, `esInicioPalabra()`, `esParteDePalabra()`.
+**Código:** `backend/src/main/java/bdl/lexer/Lexer.java` → `leerPalabra()` (usa `esLetra()` y `esDigito()`), y la tabla en `PalabrasReservadas.buscar()`. Explicación línea por línea: [17](17-preguntas-donde-esta-cada-cosa.md) §4.
 
 ---
 
@@ -170,7 +170,7 @@ Negar cada palabra e intersecar los 23 autómatas (construcción producto) da el
 | `sensr`, `actvate` | acepta | rechaza | `ID` — **no es error léxico**; lo detecta el sintáctico |
 | `$`, `#` | acepta | acepta (`q118`) | **Error léxico: carácter no reconocido** |
 | `temp#` | acepta | acepta (`q118`) | `ID temp` + error en `#` |
-| `1abc` | acepta | acepta (`q118`) | no es palabra; lo procesa el autómata de números |
+| `1abc` | acepta | acepta (`q118`) | no es palabra; lo procesa el autómata de números y da **LEX-008** (q157) |
 
 **Conclusión:** ¬L_PR no detecta errores (solo dice "es ID"). El error léxico sale de ¬L_palabra al llegar a `q118` por un símbolo que no pertenece a BDL. Una reservada mal escrita es un ID válido para el léxico; el error lo encuentra el sintáctico.
 
@@ -224,8 +224,24 @@ Un solo autómata porque los siete tokens empiezan con dígitos y comparten el p
 | *q153* | | | | | | | | | | | | `LIT_CO2` |
 
 `q120`, `q125`, `q126`, `q149`, `q151` y `q152` **no aceptan**:
-- En `q125`, `q126`, `q149`, `q151` y `q152` el lexer retrocede al último estado aceptado (`10m` → `10` + `ID m`, diapositiva 12; `500l` → `500` + `ID l`; `800pp` → `800` + `ID pp`).
-- En `q120` (`25.` sin decimales) la diapositiva 13 pide reportar **error: literal real incompleto**.
+- En `q120` (`25.` sin decimales) la diapositiva 13 pide reportar **error: literal real incompleto** (LEX-005).
+- En `q125`, `q126`, `q149`, `q151` y `q152` la unidad quedó a medias (`10m`, `500l`, `800p`) y esa letra está **pegada** al número → **q157**.
+
+#### Estado q157: palabra mal formada (LEX-008) — agregado el 2026-12-11
+
+Un número **no puede llevar pegada** una letra, un dígito ni `_` después de terminar (con o sin unidad). Si pasa, toda la palabra está mal formada. La idea es la de MatrixCore, que valida la palabra completa (`1temp`) y la rechaza si no es un literal válido.
+
+| Desde | Con | Va a |
+|---|---|---|
+| q119, q121 (número sin unidad) | una letra o `_` que **no** empieza unidad | q157 |
+| q122, q123, q124, q150, q153 (número con unidad completa) | letra, dígito o `_` | q157 |
+| q125, q126, q149, q151, q152 (unidad a medias) | cualquier carácter que no complete la unidad | q157 |
+| q157 | letra, dígito o `_` | q157 (se sigue comiendo la palabra) |
+| q157 | otro (espacio, `;`, `)`, fin…) | ❌ **LEX-008** palabra mal formada |
+
+**Antes del 2026-12-11** estos casos se cortaban en número + `ID` (`10m` → `10` + `ID m`, diapositiva 12) y el error lo daba el sintáctico. Se cambió porque **un nombre no puede empezar con dígito**, y eso debe detectarse en el léxico.
+
+En el código, `leerNumero()` llama a `leerNumeroYUnidad()` (q119…q153) y después revisa si viene algo pegado (q157).
 
 | Entrada | Recorrido | Resultado |
 |---|---|---|
@@ -235,12 +251,14 @@ Un solo autómata porque los siete tokens empiezan con dígitos y comparten el p
 | `80.5%` | … → q121 → **q123** | `LIT_HUMEDAD` |
 | `500ms` | → q119 → q125 → **q124** | `LIT_TIEMPO` |
 | `10min` | → q119 → q125 → q126 → **q124** | `LIT_TIEMPO` |
-| `10m` | → q119 → q125 (se atora) → retrocede a q119 | `LIT_ENTERO 10` + `ID m` |
+| `10m` | → q119 → q125 → q157 (llega otro) | ❌ LEX-008 palabra mal formada `10m` |
+| `1temp` | → q119 → q157 → q157 … (llega otro) | ❌ LEX-008 palabra mal formada `1temp` |
+| `30Celsius` | → q119 → q122 → q157 … | ❌ LEX-008 palabra mal formada `30Celsius` |
 | `25.` | → q119 → q120 (se atora) | ❌ literal real incompleto |
 | `500lx` | → q119 → q149 → **q150** | `LIT_LUZ` |
 | `250.5lx` | … → q121 → q149 → **q150** | `LIT_LUZ` |
 | `800ppm` | → q119 → q151 → q152 → **q153** | `LIT_CO2` |
-| `800p` | → q119 → q151 (se atora) → retrocede a q119 | `LIT_ENTERO 800` + `ID p` |
+| `800p` | → q119 → q151 → q157 | ❌ LEX-008 palabra mal formada `800p` |
 
 ---
 
@@ -362,7 +380,7 @@ Todos los sub-autómatas comparten el mismo `q0`. El **primer carácter** decide
 
 No hay dos sub-autómatas que empiecen con el mismo carácter, así que la unión sigue siendo **determinista**.
 
-**Estados:** `q0 … q156` → **157 estados** (q149…q156 se agregaron el 2026-12-04 para `LIT_LUZ`, `LIT_CO2` y el comentario de bloque).
+**Estados:** `q0 … q157` → **158 estados** (q149…q156 se agregaron el 2026-12-04 para `LIT_LUZ`, `LIT_CO2` y el comentario de bloque; q157 el 2026-12-11 para LEX-008).
 
 ### Estados de aceptación
 
@@ -382,7 +400,7 @@ No hay dos sub-autómatas que empiecen con el mismo carácter, así que la unió
 
 | Estado | Situación | Qué hace |
 |---|---|---|
-| q125, q126, q149, q151, q152 | `10m`, `10mi`, `500l`, `800p`, `800pp` | Retrocede al último aceptado (`10`, `500`, `800`) |
+| q125, q126, q149, q151, q152, q157 | `10m`, `10mi`, `500l`, `800p`, `1temp`, `30c` | Error **LEX-008**: palabra mal formada (número con letras pegadas) |
 | q120 | `25.` | Error **LEX-005**: literal real incompleto |
 | q127, q128 | `@`, `@A` | Error **LEX-004**: ubicación mal formada |
 | q130, q131 | `"Alerta` hasta el fin de línea | Error **LEX-002**: cadena sin cierre |
@@ -434,7 +452,7 @@ En los diagramas, `q118` se dibuja repetido junto a cada estado para que no se c
 
 | Clase | F (original) | F' = Q − F (negado) | Estados de error | Error |
 |---|---|---|---|---|
-| Números y unidades | q119, q121, q122, q123, q124, q150, q153 | q0, q120, q125, q126, q149, q151, q152, q118 | q120 | `LEX-005` real incompleto |
+| Números y unidades | q119, q121, q122, q123, q124, q150, q153 | q0, q120, q125, q126, q149, q151, q152, q157, q118 | q120 · q125, q126, q149, q151, q152, q157 | `LEX-005` real incompleto · `LEX-008` palabra mal formada |
 | Ubicación | q129 | q0, q127, q128, q118 | q127, q128 | `LEX-004` ubicación mal formada |
 | Texto | q132 | q0, q130, q131, q118 | q130, q131 · q131 | `LEX-002` cadena sin cierre · `LEX-006` escape inválido |
 | Operadores y comentarios | q133…q135, q137…q141, q156 | q0, q136, q154, q155, q118 | q136 · q154, q155 | `LEX-003` operador incompleto · `LEX-007` comentario sin cierre (al fin del archivo) |
@@ -451,7 +469,7 @@ En los diagramas, `q118` se dibuja repetido junto a cada estado para que no se c
 
 **Cadena rechazada ≠ error.** Que una cadena esté en el lenguaje negado solo dice que no es ese token. Cuando el lexer ya no puede avanzar:
 - si está en un estado **final**, corta ahí;
-- si está en un **no final** pero antes pasó por un final, **retrocede** (`10m`, `500l`, `800p`: estados q125, q126, q149, q151, q152);
+- si está en un **no final** pero antes pasó por un final, **retrocede** (ya no pasa en números: desde el 2026-12-11 `10m`, `500l`, `800p` son LEX-008);
 - solo si está en un **estado de error** (naranja) reporta el error léxico.
 
 ---

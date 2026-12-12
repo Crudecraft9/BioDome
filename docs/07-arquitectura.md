@@ -31,7 +31,7 @@ En desarrollo, Vite redirige `/api/*` al puerto 7070 (`frontend/vite.config.ts`)
 | `bdl.lexer.PalabrasReservadas` | Mapa `lexema → TipoToken` construido del enum. |
 | `bdl.lexer.Lexer` | Recorre el fuente carácter por carácter; produce `ResultadoLexico`. |
 | `bdl.lexer.Token` | `(tipo, categoria, lexema, linea, columna)`. |
-| `bdl.lexer.Simbolo` | `(nombre, primeraLinea, apariciones)`. |
+| `bdl.lexer.Simbolo` | `(lexema, token, categoria, linea, columna, existe)`: una fila por cada lexema leído. |
 | `bdl.lexer.ErrorLexico` | `(codigo, mensaje, linea, columna)`. |
 | `bdl.lexer.ResultadoLexico` | `(tokens, errores, simbolos)` — es exactamente lo que devuelve la API. |
 | `bdl.api.Servidor` | Servidor HTTP Javalin con los endpoints. |
@@ -89,7 +89,11 @@ Respuesta:
     { "tipo": "EOF", "categoria": "FIN", "lexema": "", "linea": 1, "columna": 24 }
   ],
   "errores": [],
-  "simbolos": [ { "nombre": "temp", "primeraLinea": 1, "apariciones": 1 } ]
+  "simbolos": [
+    {"lexema":"sensor","token":"PR_SENSOR","categoria":"PALABRA_RESERVADA","linea":1,"columna":1,"existe":true},
+    {"lexema":"temperature","token":"PR_TEMPERATURE","categoria":"PALABRA_RESERVADA","linea":1,"columna":8,"existe":true},
+    {"lexema":"temp","token":"ID","categoria":"IDENTIFICADOR","linea":1,"columna":20,"existe":true}
+  ]
 }
 ```
 

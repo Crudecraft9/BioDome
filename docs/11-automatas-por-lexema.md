@@ -1090,7 +1090,7 @@ Un dígito al inicio manda a `qE`: por eso `1abc` no es `ID`.
 
 **Negado:** Acepta la cadena vacía (`q0`) y todo lo que cae en `qE`: lo que empieza con dígito o símbolo, o lo que tiene un símbolo en medio (`temp-1`). Rechaza todo nombre válido.
 
-**No produce error por sí solo:** `1abc` lo toma el autómata de `LIT_ENTERO` y `-` el de `OP_ARIT`.
+**No produce error por sí solo:** `1abc` lo toma el autómata de números, que lo reporta como **LEX-008** palabra mal formada (desde el 2026-12-11), y `-` lo toma el de `OP_ARIT`.
 
 | Estado | `L` | `L, D` | resto | Acepta | Negado |
 |---|---|---|---|---|---|
@@ -1215,7 +1215,7 @@ Hay **dos caminos** a `q4`: sin decimales (`q1 → q4`) y con decimales (`q3 →
 
 - **`q2` es error `LEX-005`:** `25.C` (punto sin decimales).
 - `q1` (`30`) y `q3` (`25.5`) no son error: los aceptan `LIT_ENTERO` y `LIT_REAL`.
-- `30c` va a `qE` y no es error: el lexer da `30` + `ID c`.
+- `30c` va a `qE`. En el AFD unido es **LEX-008** palabra mal formada: la `c` queda pegada al número (desde el 2026-12-11; antes salía `30` + `ID c`).
 
 | Estado | `D` | `.` | `C` | resto | Acepta | Negado |
 |---|---|---|---|---|---|---|
@@ -1302,7 +1302,7 @@ Duración: milisegundos, segundos, minutos u horas.
 
 **Negado:** Acepta `q0`, `q1`, `q3`, `q4` y `qE`.
 
-**No produce error:** en `q3` (`10m`) y `q4` (`10mi`) el lexer **retrocede** al número: `10m` → `LIT_ENTERO 10` + `ID m` (diapositiva 12). `1.5h` → `LIT_REAL 1.5` + `ID h`.
+**Error en el AFD unido:** en `q3` (`10m`) y `q4` (`10mi`) la unidad quedó a medias y la letra está pegada al número → **LEX-008** palabra mal formada. Lo mismo con `1.5h`. (Antes del 2026-12-11 retrocedía: `10m` → `10` + `ID m`, diapositiva 12.)
 
 | Estado | `D` | `s` `h` | `m` | `s` | `i` | `n` | resto | Acepta | Negado |
 |---|---|---|---|---|---|---|---|---|---|
@@ -1348,7 +1348,7 @@ Igual que `LIT_TEMP`, pero la unidad tiene **dos letras**:
 **Negado:** Acepta `q0`, `q1`, `q2`, `q3`, `q4` y `qE`.
 
 - **`q2` es error `LEX-005`:** `500.lx`.
-- `q4` (`500l`) **no es error**: el lexer retrocede a `500` y la `l` es un `ID`.
+- `q4` (`500l`): en el AFD unido es **LEX-008** palabra mal formada (antes del 2026-12-11 retrocedía a `500` + `ID l`).
 
 | Estado | `D` | `.` | `l` | `x` | resto | Acepta | Negado |
 |---|---|---|---|---|---|---|---|
@@ -1393,7 +1393,7 @@ Solo enteros: las concentraciones de CO₂ no se expresan con decimales.
 
 **Negado:** Acepta `q0`, `q1`, `q2`, `q3` y `qE`.
 
-**No produce error:** en `q2` (`800p`) y `q3` (`800pp`) el lexer **retrocede** a `800` y lo demás es un `ID`. `800.5ppm` → `LIT_REAL 800.5` + `ID ppm`.
+**Error en el AFD unido:** en `q2` (`800p`) y `q3` (`800pp`), y en `800.5ppm`, las letras quedan pegadas al número → **LEX-008** palabra mal formada (antes del 2026-12-11 retrocedía a `800` + `ID`).
 
 | Estado | `D` | `p` | `m` | resto | Acepta | Negado |
 |---|---|---|---|---|---|---|

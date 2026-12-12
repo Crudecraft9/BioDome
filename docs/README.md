@@ -22,6 +22,7 @@ Aquí está **toda la especificación del lenguaje**. Regla del equipo: *primero
 | 14 | [Analizador sintáctico](14-analizador-sintactico.md) | Gramática (BNF), por qué es LL(1), un método por regla, árbol sintáctico, errores SIN-001 … SIN-006 y modo pánico | ✅ programado |
 | 15 | [Ejemplos para la demo](15-ejemplos-para-la-demo.md) | 11 programas cortos para pegar en el IDE al mostrar el proyecto: qué demuestra cada uno, qué pestaña ver, qué debe salir y qué decir | ✅ verificados |
 | 16 | [Recorrido del código](16-recorrido-del-codigo.md) | Qué es cada carpeta (incluida `target/` y los `.class`) y qué hace cada archivo y método del backend y del frontend; el viaje de un programa al pulsar Analizar; reparto para exponer | ✅ |
+| 17 | [Preguntas: dónde está cada cosa](17-preguntas-donde-esta-cada-cosa.md) | Para la exposición: "¿dónde se hace…?" con archivo, método y qué buscar con Ctrl+F; "¿qué usaron?"; el autómata de palabras línea por línea; mapa de `Lexer.java` y `Parser.java`; comparación con MatrixCore | ✅ |
 
 Leyenda: ✅ completo · 🟡 parcial · ⏳ por hacer
 

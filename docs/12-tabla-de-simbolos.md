@@ -1,41 +1,54 @@
 # 12 · Tabla de símbolos
 
-> **Estado:** diseño **confirmado** el 2026-12-04 ([08](08-decisiones.md)). Programada por completo el 2026-12-07: `nombre`, `token`, `primeraLinea`, `lineas` y `apariciones`.
+> **Estado:** programada. **Cambio del 2026-12-11** ([08](08-decisiones.md)): siguiendo a MatrixCore, la tabla ahora guarda **todo lo que lee el léxico**, cada token en su propia fila y también los lexemas con error. Antes guardaba solo identificadores, sin repetir.
 
 ## 1. Qué es y para qué sirve
 
-La **tabla de símbolos** guarda **cada identificador distinto** que escribe el usuario (nombres de domo, sensores y actuadores) **una sola vez**, junto con información sobre él (sus **atributos**).
+La **tabla de símbolos** es el registro de **todo lo que leyó el analizador léxico**, en el orden en que aparece en el programa:
 
-- **El léxico** la **crea**: cada vez que acepta un `ID`, lo busca en la tabla; si no está, lo inserta, y si ya está, actualiza sus datos.
-- **El sintáctico y el semántico** la **completan y la consultan** después: qué es cada nombre (sensor, actuador…), de qué tipo es y si se usó sin declararlo.
+- cada token es **una fila** (si `temp` aparece 3 veces, son 3 filas);
+- los lexemas que dieron **error léxico** también entran, con `existe = No`.
 
-> **Diferencia con la tabla de tokens:** la tabla de tokens tiene **una fila por cada aparición** (si `temp` aparece 2 veces, son 2 filas). La tabla de símbolos tiene **una fila por cada nombre distinto** (`temp` aparece una sola vez, con `apariciones = 2`).
+Quién llena qué:
+
+- **El léxico** la **crea**: por cada lexema que lee agrega una fila con su token, categoría, línea, columna y si existe en BDL.
+- **El sintáctico** la **completa** para los identificadores: qué es cada nombre (domo, sensor, actuador), de qué tipo es y su ubicación.
+
+> **Diferencia con la tabla de tokens:** la tabla de tokens tiene solo los tokens **válidos** y es lo que recibe el parser. La tabla de símbolos tiene **también los errores** (columna *Existe símbolo*) y lo que el sintáctico sabe de cada identificador. Es la misma idea que MatrixCore, donde la tabla de símbolos muestra lexema, línea, tipo, estado final y "existe símbolo".
 
 ## 2. Qué entra y qué no
 
-| Entra | No entra | Por qué |
+| Entra | Ejemplos | Existe |
 |---|---|---|
-| Identificadores (`ID`): `Tropical01`, `temp`, `ventilador` | Palabras reservadas (`dome`, `sensor`, `if`…) | Ya están fijas en la tabla de reservadas ([02](02-palabras-reservadas.md)) |
-| | Literales (`30C`, `40%`, `@A1`, `"Alerta"`) | Su valor ya viaja en el token. Se decidió **no** hacer tabla de constantes |
-| | Operadores, delimitadores, comentarios | No son nombres |
+| Palabras reservadas | `dome`, `sensor`, `if` | Sí |
+| Identificadores (`ID`) | `Tropical01`, `temp`, `ventilador` | Sí |
+| Literales | `30C`, `40%`, `@A1`, `"Alerta"`, `10min` | Sí |
+| Operadores | `>`, `>=`, `=`, `->`, `+` | Sí |
+| Delimitadores | `{`, `}`, `(`, `)`, `;`, `,` | Sí |
+| Lexemas con error léxico | `#` (LEX-001), `!` (LEX-003), `@` (LEX-004), `25.` (LEX-005), `"sin cierre` (LEX-002) | **No** (token `ERROR`) |
+| Texto con escape inválido (LEX-006) | `"hola\q"` | **No** (pero conserva su token `LIT_TEXTO`) |
 
-- **Distingue mayúsculas:** `temp` y `Temp` son dos símbolos distintos, igual que en las palabras reservadas.
-- **Orden:** los símbolos aparecen en el orden en que se encontraron por primera vez.
+| No entra | Por qué |
+|---|---|
+| Comentarios y espacios | El léxico los descarta, no son lexemas |
+| `EOF` | Es un token artificial, no está escrito en el programa |
+| Comentario sin cierre (LEX-007) | Es un comentario, no un lexema (el error sí sale en la pestaña Errores) |
 
 ## 3. Columnas
 
-### Las llena el analizador léxico (esta etapa)
+### Las llena el analizador léxico
 
-| Columna | Significado | Ejemplo | ¿Programada? |
-|---|---|---|---|
-| `#` | Número de símbolo, en orden de aparición | `2` | Se calcula al mostrarla |
-| `nombre` | El lexema del identificador | `temp` | ✅ |
-| `token` | Siempre `ID` en esta etapa | `ID` | ✅ |
-| `primeraLinea` | Línea donde aparece por primera vez | `2` | ✅ |
-| `lineas` | Todas las líneas donde aparece | `2, 6` | ✅ |
-| `apariciones` | Cuántas veces aparece en total | `2` | ✅ |
+| Columna | Significado | Ejemplo |
+|---|---|---|
+| `#` | Número de fila, en orden de aparición | `2` |
+| `lexema` | El texto tal cual | `temp` |
+| `token` | El tipo de token, o `ERROR` | `ID`, `PR_SENSOR`, `LIT_TEMP`, `ERROR` |
+| `categoria` | Grupo del token, o `ERROR` | `IDENTIFICADOR`, `LITERAL`, `ERROR` |
+| `linea` | Línea donde está | `2` |
+| `columna` | Columna donde empieza | `25` |
+| `existe` | `Sí` si es un símbolo válido de BDL; `No` si dio error léxico | `Sí` |
 
-### Las llena el sintáctico (`categoria`, `tipo`, `ubicacion`, `lineaDeclaracion`: programadas el 2026-12-09)
+### Las llena el sintáctico, solo para identificadores (programadas el 2026-12-09)
 
 Salen de las **declaraciones** de BDL, que siempre tienen la misma forma:
 
@@ -45,15 +58,15 @@ sensor    <tipo de sensor>   <nombre> <ubicación> ;
 actuator  <tipo de actuador> <nombre> <ubicación> ;
 ```
 
-| Columna | Significado | Ejemplo |
+| Columna en el IDE | Significado | Ejemplo |
 |---|---|---|
-| `categoria` | `domo`, `sensor` o `actuador` | `sensor` |
-| `tipo` | Tipo de sensor o actuador | `temperature` |
-| `unidad` | Unidad con la que se compara (sale del tipo) | `C` |
-| `ubicacion` | Posición física declarada | `@A1` |
-| `lineaDeclaracion` | Línea de la declaración | `2` |
+| **Declarado como** | `domo`, `sensor` o `actuador` | `sensor` |
+| **Tipo** | Tipo de sensor o actuador | `temperature` |
+| **Ubicación** | Posición física declarada | `@A1` |
 
-**Unidad según el tipo** (la usará el semántico para validar comparaciones):
+Cada fila de un `ID` se junta con su declaración por el nombre: si `temp` aparece 3 veces, las 3 filas dicen "sensor · temperature · @A1".
+
+**Unidad según el tipo** (la usaría el semántico para validar comparaciones; queda fuera del alcance):
 
 | Tipo de sensor | Unidad | Ejemplo de comparación válida |
 |---|---|---|
@@ -62,101 +75,80 @@ actuator  <tipo de actuador> <nombre> <ubicación> ;
 | `light` | `lx` (lux) → `LIT_LUZ` | `luz < 500lx` |
 | `co2` | `ppm` → `LIT_CO2` | `aire > 800ppm` |
 
-> **¿Por qué no la llena el léxico?** El léxico ve los tokens uno por uno y no "entiende" frases. Saber que en `sensor temperature temp @A1;` el nombre `temp` es un sensor de temperatura es reconocer la **estructura** de la declaración, y eso le toca al sintáctico. **Decidido:** la `categoria` la llena el sintáctico, no el léxico.
+> **¿Por qué no lo llena el léxico?** El léxico ve los tokens uno por uno y no "entiende" frases. Saber que en `sensor temperature temp @A1;` el nombre `temp` es un sensor de temperatura es reconocer la **estructura** de la declaración, y eso le toca al sintáctico.
 
-## 4. Operaciones
+## 4. Cómo se llena
 
-| Operación | Cuándo | Qué hace |
-|---|---|---|
-| **buscar(nombre)** | Cada vez que el léxico acepta un `ID` | Dice si el nombre ya está en la tabla |
-| **insertar(nombre, línea)** | Si no estaba | Crea la fila: `primeraLinea = línea`, `lineas = [línea]`, `apariciones = 1` |
-| **actualizar(nombre, línea)** | Si ya estaba | Agrega la línea a `lineas` (si no está repetida) y suma 1 a `apariciones` |
-
-Pseudocódigo (es lo que hace `Lexer.anotarEnTablaDeSimbolos()`):
+En `Lexer.analizar()`, en cada vuelta del ciclo:
 
 ```
-al aceptar un ID con lexema "nombre" en la línea L:
-    si nombre es palabra reservada → devolver PR_*  (no entra a la tabla)
-    si nombre NO está en la tabla:
-        insertar { nombre, token = ID, primeraLinea = L, lineas = [L], apariciones = 1 }
-    si nombre YA está:
-        si L no está en lineas → agregar L
-        apariciones ← apariciones + 1
-    devolver ID
+guardar dónde empieza el lexema (posición, línea, columna)
+guardar cuántos errores había
+token ← siguienteToken()
+existe ← (no se agregó ningún error mientras se leía)
+
+si token no es null:
+    agregar fila { token.lexema, token.tipo, token.categoria, línea, columna, existe }
+si token es null (error léxico):
+    agregar fila { texto que se leyó mal, "ERROR", "ERROR", línea, columna, existe = No }
 ```
 
-**Estructura de datos:** una **tabla hash** (`LinkedHashMap<String, Simbolo>` en Java). La búsqueda tarda lo mismo aunque haya muchos símbolos, y `Linked` conserva el orden de aparición para mostrarlos en el IDE.
+**Estructura de datos:** una **lista** (`ArrayList<Simbolo>` en Java), porque se guarda todo en orden, con repeticiones.
 
 ## 5. Ejemplo completo
 
-Programa de la diapositiva 5 (Invernadero.bdl, versión resumida):
-
 ```
- 1  dome Tropical01 {
+ 1  dome D {
  2      sensor temperature temp @A1;
- 3      sensor humidity humedad @A2;
- 4      actuator ventilation ventilador @B2;
- 5      every 10min {
- 6          if (temp > 30C and humedad >= 80.5%) {
- 7              activate ventilador -> 5min;
- 8          } else {
- 9              deactivate ventilador;
-10          }
-11      }
-12  }
+ 3      if (temp > 30C) { activate # riego; }
+ 4  }
 ```
 
-### Paso a paso (lo que hace el léxico)
+| # | Lexema | Token | Categoría | Lín | Col | Existe | Declarado como | Tipo | Ubicación |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | `dome` | `PR_DOME` | PALABRA_RESERVADA | 1 | 1 | Sí | | | |
+| 2 | `D` | `ID` | IDENTIFICADOR | 1 | 6 | Sí | domo | | |
+| 3 | `{` | `LLAVE_A` | DELIMITADOR | 1 | 8 | Sí | | | |
+| 4 | `sensor` | `PR_SENSOR` | PALABRA_RESERVADA | 2 | 5 | Sí | | | |
+| 5 | `temperature` | `PR_TEMPERATURE` | PALABRA_RESERVADA | 2 | 12 | Sí | | | |
+| 6 | `temp` | `ID` | IDENTIFICADOR | 2 | 24 | Sí | sensor | temperature | @A1 |
+| 7 | `@A1` | `LIT_UBICACION` | LITERAL | 2 | 29 | Sí | | | |
+| 8 | `;` | `PUNTO_COMA` | DELIMITADOR | 2 | 32 | Sí | | | |
+| 9 | `if` | `PR_IF` | PALABRA_RESERVADA | 3 | 5 | Sí | | | |
+| 10 | `(` | `PAREN_A` | DELIMITADOR | 3 | 8 | Sí | | | |
+| 11 | `temp` | `ID` | IDENTIFICADOR | 3 | 9 | Sí | sensor | temperature | @A1 |
+| 12 | `>` | `OP_REL` | OPERADOR | 3 | 14 | Sí | | | |
+| 13 | `30C` | `LIT_TEMP` | LITERAL | 3 | 16 | Sí | | | |
+| 14 | `)` | `PAREN_C` | DELIMITADOR | 3 | 19 | Sí | | | |
+| 15 | `{` | `LLAVE_A` | DELIMITADOR | 3 | 21 | Sí | | | |
+| 16 | `activate` | `PR_ACTIVATE` | PALABRA_RESERVADA | 3 | 23 | Sí | | | |
+| 17 | `#` | `ERROR` | ERROR | 3 | 32 | **No** | | | |
+| 18 | `riego` | `ID` | IDENTIFICADOR | 3 | 34 | Sí | | | |
+| 19 | `;` | `PUNTO_COMA` | DELIMITADOR | 3 | 39 | Sí | | | |
+| 20 | `}` | `LLAVE_C` | DELIMITADOR | 3 | 41 | Sí | | | |
+| 21 | `}` | `LLAVE_C` | DELIMITADOR | 4 | 1 | Sí | | | |
 
-| Línea | ID encontrado | ¿Estaba? | Operación | Resultado |
-|---|---|---|---|---|
-| 1 | `Tropical01` | No | insertar | #1, apariciones 1 |
-| 2 | `temp` | No | insertar | #2, apariciones 1 |
-| 3 | `humedad` | No | insertar | #3, apariciones 1 |
-| 4 | `ventilador` | No | insertar | #4, apariciones 1 |
-| 6 | `temp` | Sí | actualizar | líneas 2, 6 · apariciones 2 |
-| 6 | `humedad` | Sí | actualizar | líneas 3, 6 · apariciones 2 |
-| 7 | `ventilador` | Sí | actualizar | líneas 4, 7 · apariciones 2 |
-| 9 | `ventilador` | Sí | actualizar | líneas 4, 7, 9 · apariciones 3 |
-
-### Tabla al terminar el análisis léxico
-
-| # | nombre | token | primeraLinea | lineas | apariciones |
-|---|---|---|---|---|---|
-| 1 | `Tropical01` | `ID` | 1 | 1 | 1 |
-| 2 | `temp` | `ID` | 2 | 2, 6 | 2 |
-| 3 | `humedad` | `ID` | 3 | 3, 6 | 2 |
-| 4 | `ventilador` | `ID` | 4 | 4, 7, 9 | 3 |
-
-En este programa, la tabla de tokens tiene **8 filas** `ID` y la de símbolos, **4**.
-
-### La misma tabla después del sintáctico
-
-> Programado: el parser devuelve una `Declaracion` por cada nombre declarado ([14](14-analizador-sintactico.md) §4) y el IDE la junta con esta tabla. La columna `unidad` sería del semántico, que queda fuera del alcance.
-
-| # | nombre | categoria | tipo | unidad | ubicacion | lineaDeclaracion |
-|---|---|---|---|---|---|---|
-| 1 | `Tropical01` | domo | — | — | — | 1 |
-| 2 | `temp` | sensor | `temperature` | `C` | `@A1` | 2 |
-| 3 | `humedad` | sensor | `humidity` | `%` | `@A2` | 3 |
-| 4 | `ventilador` | actuador | `ventilation` | — | `@B2` | 4 |
+- `temp` sale **2 veces** (filas 6 y 11) y las dos tienen sus datos de declaración.
+- `#` no existe en BDL: sale con `Existe = No`, y en la pestaña Errores aparece el `LEX-001`.
+- `riego` no está declarado, por eso *Declarado como* queda vacío (detectarlo como error sería del semántico).
 
 ## 6. Errores relacionados (no son léxicos)
 
-La tabla de símbolos permite detectar después estos errores. **Ninguno es léxico**: el léxico solo la llena.
+La tabla permite detectar después estos errores. **Ninguno es léxico** y quedan fuera del alcance (el proyecto termina en el sintáctico).
 
 | Error (etapa futura) | Ejemplo | Cómo se detecta con la tabla |
 |---|---|---|
-| Uso sin declarar | `activate riego;` sin `actuator … riego …;` | `riego` no tiene `categoria` |
-| Declaración duplicada | dos `sensor … temp …;` | `temp` ya tenía `lineaDeclaracion` |
-| Categoría incorrecta | `activate temp;` (temp es sensor) | `activate` espera `categoria = actuador` |
-| Unidad incompatible | `temp > 40%` | `temp` tiene `unidad = C` y se compara con `%` |
+| Uso sin declarar | `activate riego;` sin `actuator … riego …;` | La fila de `riego` no tiene *Declarado como* |
+| Declaración duplicada | dos `sensor … temp …;` | `temp` tiene dos declaraciones |
+| Categoría incorrecta | `activate temp;` (temp es sensor) | `activate` espera *Declarado como* = actuador |
+| Unidad incompatible | `temp > 40%` | `temp` es `temperature` (unidad `C`) y se compara con `%` |
 
 ## 7. Dónde está en el código
 
 | Pieza | Archivo | Estado |
 |---|---|---|
-| Fila de la tabla | `backend/src/main/java/bdl/lexer/Simbolo.java` — record `(nombre, token, primeraLinea, lineas, apariciones)` | ✅ |
-| Insertar/actualizar | `Lexer.anotarEnTablaDeSimbolos()` | ✅ |
+| Fila de la tabla | `backend/src/main/java/bdl/lexer/Simbolo.java`: record `(lexema, token, categoria, linea, columna, existe)` | ✅ |
+| Se llena | `Lexer.analizar()` → `anotarEnTablaDeSimbolos(...)` por cada lexema leído, válido o con error | ✅ |
+| Datos del sintáctico | `bdl/parser/Declaracion.java` | ✅ |
 | Se envía al IDE | `ResultadoLexico.simbolos()` → JSON → `frontend/src/tablas.ts` → `mostrarSimbolos()` | ✅ |
-| Prueba | `LexerTest.tablaDeSimbolosCuentaApariciones()` | ✅ |
+| Pruebas | `LexerTest.tablaDeSimbolos()`, `todosLosTokensEntranALaTablaDeSimbolos()`, `losErroresTambienEntranALaTablaDeSimbolos()` | ✅ |
